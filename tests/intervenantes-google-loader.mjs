@@ -23,7 +23,7 @@ const google = { accounts: { id: {
 const window = { google, googleLogin(response) { returned = response; elements.loginStatus.textContent = 'Connexion…'; } };
 const document = { readyState: 'complete', getElementById(id) { return elements[id]; } };
 vm.runInNewContext(source, {
-  window, google, document,
+  window, google, document, location: { origin: 'https://thomas-boudin.github.io' },
   setTimeout(callback) { timers.set(++timerId, callback); return timerId; },
   clearTimeout(id) { timers.delete(id); }
 });
@@ -61,3 +61,4 @@ elements.login.hidden = true;
 tick();
 assert.equal(elements.loginStatus.textContent, 'Connexion Google…', 'Do not change the status after a successful login');
 console.log('Intervenantes Google loader: OK');
+

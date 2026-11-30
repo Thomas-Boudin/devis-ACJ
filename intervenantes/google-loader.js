@@ -6,6 +6,62 @@
   let initialized = false;
   let rendered = false;
   let signInTimer;
+  // Google signs in on the existing API origin. Only the ACJ application
+  // session returns to the branded frontend; Google credentials stay there.
+  const APP_ORIGIN = 'https://acj-intervenantes.vercel.app';
+  const LOGIN_ORIGIN = 'https://acj-ogust-proxy.vercel.app';
+  let pendingLogin;
+
+  function cancelPopup(message = '') {
+    if (!pendingLogin) return;
+    clearInterval(pendingLogin.timer);
+    pendingLogin.popup?.close();
+    pendingLogin = null;
+    if (message) status(message);
+  }
+
+  function renderAcjLogin() {
+    const box = document.getElementById('googleButton');
+    if (!box) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Continuer avec Google';
+    button.style.cssText = 'min-height:44px;width:100%;border:1px solid #cbd5e1;border-radius:999px;background:white;color:#334155;font:inherit;cursor:pointer';
+    button.onclick = () => {
+      cancelPopup();
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      const state = [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('');
+      const generation = window.beginSessionLogin();
+      const popup = window.open(LOGIN_ORIGIN + '/connexion-intervenantes.html#state=' + state, '_blank', 'popup,width=480,height=700');
+      if (!popup) return status('Autorisez la fenêtre de connexion, puis appuyez de nouveau sur Continuer avec Google.');
+      const expires = Date.now() + 180000;
+      pendingLogin = { popup, state, generation, timer: setInterval(() => {
+        if (!window.sessionLoginCurrent(generation)) return cancelPopup();
+        if (popup.closed) return cancelPopup('Connexion fermée. Appuyez de nouveau sur Continuer avec Google.');
+        if (Date.now() >= expires) cancelPopup('La connexion a expiré. Appuyez de nouveau sur Continuer avec Google.');
+      }, 500) };
+      status('Terminez la connexion dans la fenêtre ACJ.');
+    };
+    box.replaceChildren(button);
+    window.addEventListener('message', async event => {
+      const attempt = pendingLogin;
+      if (!attempt || event.origin !== LOGIN_ORIGIN || event.source !== attempt.popup || event.data?.state !== attempt.state || !window.sessionLoginCurrent(attempt.generation)) return;
+      if (event.data.type === 'acj-login-ready') {
+        attempt.popup.postMessage({ type: 'acj-login-start', state: attempt.state }, LOGIN_ORIGIN);
+        return;
+      }
+      if (event.data.type !== 'acj-login-result') return;
+      const session = event.data.session;
+      if (!session?.ok || typeof session.token !== 'string' || !session.token.startsWith('acjs1.')) {
+        cancelPopup();
+        window.rejectSession(new Error(event.data.error || 'SESSION_UNAVAILABLE'), attempt.generation);
+        return;
+      }
+      cancelPopup();
+      try { await window.completeSessionLogin(session, attempt.generation); }
+      catch (error) { window.rejectSession(error, attempt.generation); }
+    });
+  }
 
   function ready() {
     return Boolean(window.google?.accounts?.id);
@@ -90,6 +146,7 @@
   }
 
   function boot() {
+    if (location.origin === APP_ORIGIN) { renderAcjLogin(); return; }
     if (renderGoogleButton()) return;
 
     injectGoogleScript();
@@ -113,4 +170,5 @@
     boot();
   }
 })();
+
 

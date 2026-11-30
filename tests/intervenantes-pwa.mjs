@@ -7,6 +7,8 @@ const root=new URL('../intervenantes/',import.meta.url),read=p=>fs.readFileSync(
 const manifest=JSON.parse(read('manifest.webmanifest')),html=read('index.html');
 const scope='https://thomas-boudin.github.io/devis-ACJ/intervenantes/';
 assert.equal(new URL(manifest.id,scope).href,scope);assert.equal(new URL(manifest.start_url,scope).href,scope);assert.equal(new URL(manifest.scope,scope).href,scope);assert.equal(manifest.display,'standalone');assert.equal(manifest.name,'ACJ Intervenantes');
+assert.equal(manifest.short_name,'ACJ Intervenantes');
+for(const base of [scope,'https://acj-intervenantes.vercel.app/'])for(const field of ['id','start_url','scope'])assert.equal(new URL(manifest[field],base).href,base,'The installed app keeps its own identity on either host');
 assert.match(html,/<link rel="manifest" href="\.\/manifest\.webmanifest">/);assert.match(html,/pwa\.js\?v=/);
 for(const icon of manifest.icons){const png=fs.readFileSync(new URL(icon.src,root)),[w,h]=icon.sizes.split('x').map(Number);assert.deepEqual([...png.subarray(0,8)],[137,80,78,71,13,10,26,10]);assert.equal(png.readUInt32BE(16),w);assert.equal(png.readUInt32BE(20),h);assert.ok([192,512].includes(w));}
 const handlers={},stores=new Map(),network=[],requests=[],deleted=[];let offline=false,quota=false;
