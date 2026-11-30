@@ -1,9 +1,9 @@
-const CACHE='acj-intervenantes-pwa-v1';
+const CACHE='acj-intervenantes-pwa-v2';
 const CACHE_PREFIX='acj-intervenantes-pwa-';
 const ASSETS=[
   './index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png','./pwa.js',
   './note-filter.js','./google-loader.js','./role-guard.js','./password-login.js',
-  './pointage-local.js','./telegestion-connection.js','./planning-month.js',
+  './pointage-local.js','./telegestion-connection.js','./payslips.js','./planning-month.js',
   './planning-visual.js','./planning-dnd.js','./planning-cancel.js','./planning-replacement.js',
   './planning-swipe.js','./liaison-local.js','./liaison-loader-v2.js','./liaison-fallback.js',
   './liaison-sms.js','./liaison-alerts.js','./notifications-local.js'
