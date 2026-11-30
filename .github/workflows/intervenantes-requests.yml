@@ -1,0 +1,22 @@
+name: Intervenantes requests and password recovery
+on:
+  pull_request:
+    paths: ['intervenantes/**', 'tests/intervenantes-requests.mjs', 'tests/intervenantes-password-reset.mjs', '.github/workflows/intervenantes-requests.yml']
+  push:
+    branches: [main]
+    paths: ['intervenantes/**', 'tests/intervenantes-requests.mjs', 'tests/intervenantes-password-reset.mjs', '.github/workflows/intervenantes-requests.yml']
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --prefix "$RUNNER_TEMP/acj-requests-deps" --ignore-scripts --no-package-lock jsdom@26.1.0
+      - run: node tests/intervenantes-requests.mjs
+        env:
+          ACJ_DOM_TEST_DEPS: ${{ runner.temp }}/acj-requests-deps/node_modules
+      - run: node tests/intervenantes-password-reset.mjs
+        env:
+          ACJ_DOM_TEST_DEPS: ${{ runner.temp }}/acj-requests-deps/node_modules

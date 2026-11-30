@@ -45,6 +45,9 @@ async function exercise(scenario) {
           assert.equal(method, 'POST'); assert.equal(authorization, ''); assert.equal(body.token, invitation);
           if (scenario === 'expired') { status = 410; data = { ok: false, error: 'PASSWORD_INVITATION_INVALID' }; }
           else data = { ok: true, email: 'employee@fixture.test', employee_name: 'Intervenante A' };
+        } else if (action === 'password_reset') {
+          assert.equal(method, 'POST'); assert.equal(authorization, ''); assert.deepEqual(body, {email:'employee@fixture.test'});
+          data = {ok:true,message:'Si cette adresse correspond à un accès actif, un lien de réinitialisation vous sera envoyé.'};
         } else if (action === 'password_login' || action === 'password_activate') {
           assert.equal(method, 'POST'); assert.equal(authorization, '');
           if (action === 'password_login') assert.equal(body.email, 'employee@fixture.test');
@@ -121,7 +124,10 @@ async function exercise(scenario) {
           doc.getElementById('loginPassword').value = 'Une mauvaise phrase personnelle'; doc.getElementById('passwordLogin').click();
           await until(() => doc.getElementById('passwordStatus').textContent.includes('incorrect') && !doc.getElementById('passwordLogin').disabled, 'A wrong password stays signed out');
           assert.equal(doc.getElementById('app').hidden, true); assert.equal(w.localStorage.getItem(key), null);
-          doc.getElementById('passwordForgot').click(); assert.match(doc.getElementById('passwordStatus').textContent, /nouveau lien/);
+          doc.getElementById('passwordForgot').click();
+          await until(() => doc.getElementById('passwordStatus').textContent.includes('Si cette adresse') && !doc.getElementById('passwordLogin').disabled, 'A reset uses the public recovery route and preserves the signed-out state');
+          assert.equal(calls.filter(c=>c.action==='password_reset').length,1);
+          assert.equal(doc.getElementById('app').hidden,true);assert.equal(w.localStorage.getItem(key),null);
         }
         doc.getElementById('loginPassword').value = goodPassword; doc.getElementById('passwordLogin').click();
       }
@@ -154,3 +160,4 @@ if (isMainThread) {
     console.log('Intervenantes password UI OK: ' + result.scenario + ' (' + result.calls + ' mocked calls)');
   }
 } else exercise(workerData).then(result => parentPort.postMessage(result), error => parentPort.postMessage({ error: error.stack || error.message }));
+

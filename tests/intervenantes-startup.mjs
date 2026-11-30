@@ -61,6 +61,8 @@ async function exercise(role,branded=false) {
         if (action === 'password_status') data.available = true;
         if (action === 'payslip_access') data.can_view_others = role === 'admin';
         if (action === 'role') data.role = role;
+        if (action === 'requests_info') { data.can_manage = role === 'admin'; data.can_create = role !== 'signed-out'; data.employee = {id_employee:'employee-a',label:'Intervenante A'}; }
+        if (action === 'requests_list') data.requests = [];
         if (action === 'config') data.employees = role === 'admin'
           ? [{ id_employee: 'employee-a', label: 'Intervenante A' }, { id_employee: 'employee-b', label: 'Intervenante B' }]
           : [{ id_employee: 'employee-a', label: 'Intervenante A' }];
@@ -83,6 +85,7 @@ async function exercise(role,branded=false) {
     const doc = w.document;
     assert.ok(doc.getElementById('acjPlanningMonthPanel'), 'Planning module boots');
     assert.ok(doc.getElementById('liaisonPanel'), 'Liaison module boots');
+    assert.ok(doc.getElementById('requestsPanel'), 'Requests module boots');
     // Unrelated modules, incoming messages and new cards must leave the event loop usable.
     const incoming = doc.createElement('article');
     incoming.textContent = 'New planning element';
@@ -133,6 +136,22 @@ async function exercise(role,branded=false) {
       assert.equal(doc.getElementById('payslipPanel').hidden,true);
       assert.equal(doc.querySelector('#list .client').textContent,'Client test','Returning from payroll preserves the planning');
     }
+    const beforeRequests = calls.length;
+    nav[4].click();await pause(35);
+    if(role==='signed-out'){
+      assert.equal(doc.getElementById('requestsPanel').hidden,true);
+      assert.equal(calls.length,beforeRequests,'Requests stay inaccessible before sign-in');
+    }else{
+      assert.equal(doc.getElementById('app').dataset.acjView,'requests');
+      assert.equal(doc.getElementById('requestsPanel').hidden,false);
+      assert.ok(calls.includes('requests_info') && calls.includes('requests_list'));
+      nav[3].click();await pause(35);
+      assert.equal(doc.getElementById('requestsPanel').hidden,true);
+      assert.equal(doc.getElementById('app').dataset.acjView,'payslips','Switching from Requests preserves the payroll view');
+      nav[0].click();await pause(25);
+      assert.equal(doc.querySelector('#list .client').textContent,'Client test','Returning from Requests preserves the planning');
+    }
+    assert.deepEqual(errors, [], 'Requests and payroll navigation preserves the real application scripts');
     return { role, calls: calls.length,branded };
   } finally {
     w.close();

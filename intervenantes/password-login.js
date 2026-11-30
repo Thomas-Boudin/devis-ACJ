@@ -16,6 +16,7 @@
   function setBusy(value) {
     busy = value;
     $('passwordLogin').disabled = value || !available;
+    $('passwordForgot').disabled = value || !available;
     $('passwordActivate').disabled = value || !available || !activationToken;
   }
   async function signIn(activating) {
@@ -98,7 +99,15 @@
     if (!$('passwordLoginForm')) return;
     $('passwordLoginForm').addEventListener('submit', event => { event.preventDefault(); signIn(false); });
     $('passwordActivationForm').addEventListener('submit', event => { event.preventDefault(); signIn(true); });
-    $('passwordForgot').onclick = () => message('Demandez à l’agence un nouveau lien pour choisir votre mot de passe.');
+    $('passwordForgot').onclick = async () => {
+      if (busy || !available) return;
+      const field = $('loginEmail');
+      if (!field.value.trim() || !field.checkValidity()) { message('Renseignez votre adresse e-mail pour recevoir un lien de réinitialisation.'); field.focus(); return; }
+      setBusy(true); message('Demande du lien de réinitialisation…');
+      try { const result = await call('password_reset', { email: field.value.trim().toLowerCase() }); message(result.message); }
+      catch (error) { message(window.loginMessage(error.message)); }
+      finally { setBusy(false); }
+    };
     const style = document.createElement('style');
     style.textContent = '.acjPasswordManager{width:100%;margin:10px 0 0;border:1px solid #cbd5e1;border-radius:13px;padding:12px;background:white;color:#0f766e;font-weight:800}#passwordAccountsDialog{width:min(680px,calc(100% - 32px));max-height:85vh;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:20px;padding:20px;color:#0f172a}#passwordAccountsDialog::backdrop{background:rgba(15,23,42,.55)}#passwordAccountsDialog header{display:flex;justify-content:space-between;gap:12px;align-items:center}#passwordAccountsDialog h2{font-size:20px;margin:0}.passwordAccountRow{border-top:1px solid #e2e8f0;padding:16px 0}.passwordAccountRow p{margin:6px 0;font-size:13px;overflow-wrap:anywhere}.passwordAccountRow button,#passwordInviteCopy{min-height:42px;border:0;border-radius:10px;background:#0f766e;color:white;padding:10px 14px;font-weight:750}#passwordAccountsClose{border:0;border-radius:10px;background:#e2e8f0;padding:10px}#passwordInviteResult{border:1px solid #99f6e4;border-radius:12px;padding:14px;background:#f0fdfa;margin:14px 0}#passwordInviteLink{width:100%;box-sizing:border-box;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;margin:10px 0}#passwordAccountsStatus{font-size:13px;line-height:1.5;margin-top:14px}';
     document.head.appendChild(style);
