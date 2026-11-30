@@ -3,15 +3,17 @@
   // Never import the old local test queue as actual worked hours.
   const DB='acj_intervenantes_pointage_v2',states=new Map(),syncAttempts=new Set(),syncing=new Set();
   let dbPromise,rows=[],cards=[],currentOwner='',busy=false,flushing=false,remoteActive=null,absences=[],generation=0;
-  const $=id=>document.getElementById(id),token=()=>sessionStorage.getItem(TOKEN)||localStorage.getItem(TOKEN)||'';
+  const $=id=>document?.getElementById(id),token=()=>sessionStorage.getItem(TOKEN)||localStorage.getItem(TOKEN)||'';
   function owner(){try{return String(JSON.parse(atob(token().split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).email||'').toLowerCase();}catch{return '';}}
   const employee=()=>String($('employee')?.value||''),date=()=>String($('datePicker')?.value||''),key=id=>`${owner()}:${id}`;
   const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date());
   const time=iso=>iso?new Intl.DateTimeFormat('fr-FR',{timeZone:'Europe/Paris',hour:'2-digit',minute:'2-digit'}).format(new Date(iso)):'';
   const visibleReceipt=state=>state?.ogust_synced&&state.ogust_destination==='ordre_de_mission';
   const nativeReceipt=state=>state?.telegestion?.confirmed===true&&state.telegestion.status==='confirmed';
-  const needsSync=state=>!visibleReceipt(state)||state?.telegestion?.status==='pending';
-  const syncKey=state=>`${state.owner}:${state.service_id}:${state.start_event_id}:${state.stop_event_id||''}:${state.telegestion?.connection_revision||''}`;
+  const automaticReceipt=state=>state?.automatic_realization?.confirmed===true&&state.automatic_realization.status==='confirmed';
+  const automaticReview=state=>state?.automatic_realization?.status==='review_required'&&['POINTAGE_AUTO_UNCERTAIN','POINTAGE_AUTO_UNAVAILABLE'].includes(state.automatic_realization.error);
+  const needsSync=state=>!visibleReceipt(state)||state?.telegestion?.status==='pending'||state?.automatic_realization?.status==='pending';
+  const syncKey=state=>`${state.owner}:${state.service_id}:${state.start_event_id}:${state.stop_event_id||''}:${state.telegestion?.connection_revision||''}:${state.automatic_realization?.policy||''}`;
   const elapsed=iso=>{const n=Math.max(0,Math.floor((Date.now()-Date.parse(iso))/1000));return [Math.floor(n/3600),Math.floor(n%3600/60),n%60].map(v=>String(v).padStart(2,'0')).join(':');};
   function db(){if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{if(!window.indexedDB)return reject(new Error('POINTAGE_LOCAL_STORAGE_UNAVAILABLE'));const req=indexedDB.open(DB,1);req.onupgradeneeded=()=>{req.result.createObjectStore('states',{keyPath:'key'});req.result.createObjectStore('events',{keyPath:'key'});};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(new Error('POINTAGE_LOCAL_STORAGE_UNAVAILABLE'));});return dbPromise;}
   async function all(store){const database=await db();return new Promise((resolve,reject)=>{const req=database.transaction(store).objectStore(store).getAll();req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(new Error('POINTAGE_LOCAL_STORAGE_UNAVAILABLE'));});}
@@ -29,6 +31,11 @@
     POINTAGE_WRONG_DAY:'Vous pouvez démarrer uniquement une prestation prévue pour aujourd’hui.',
     POINTAGE_DURATION_INVALID:'La durée doit être comprise entre une minute et 24 heures.',
     POINTAGE_BILLING_REVIEW_REQUIRED:'Cette prestation exige une vérification manuelle de la quantité à facturer dans Ogust.',
+    POINTAGE_AUTO_ALREADY_REALIZED:'La prestation est déjà réalisée dans Ogust avec les horaires prévus conservés.',
+    POINTAGE_AUTO_TOLERANCE_EXCEEDED:'Écart supérieur à 10 minutes : contrôle par l’agence.',
+    POINTAGE_AUTO_UNCERTAIN:'Le passage en Réalisé doit être vérifié dans Ogust. Les pointages et les heures prévues sont conservés.',
+    POINTAGE_AUTO_UNAVAILABLE:'Le passage en Réalisé reste à vérifier par l’agence.',
+    POINTAGE_AUTO_TIME_REVIEW_REQUIRED:'Ces horaires nécessitent un contrôle par l’agence.',
     POINTAGE_PHOTO_TOO_LARGE:'La photo est trop volumineuse. Prenez une nouvelle photo.',
     POINTAGE_PHOTO_REQUIRED:'Prenez une photo pour confirmer ce pointage.',
     POINTAGE_PHOTO_INVALID:'La photo ne peut pas être lue. Prenez une nouvelle photo.',
@@ -103,12 +110,17 @@
     if(status==='review_required')return ` · Télégestion : ${messages[state.telegestion.error]||'vérification par le gestionnaire requise'}`;
     return '';
   }
-  const description=state=>`${time(state.started_at)}${state.ended_at?` → ${time(state.ended_at)}`:''} · ${state.blocked?'Envoi bloqué · vérification par le gestionnaire':state.validated?'Heures validées dans Ogust':state.pending?'Enregistré sur ce téléphone · en attente d’envoi':nativeReceipt(state)?'Pointages confirmés · Ogust : Télégestion · heures à valider':!visibleReceipt(state)?'Pointage enregistré · transmission à Ogust à confirmer':state.status==='active'?'Début transmis · Ogust : Ordre de mission':'Pointages transmis · Ogust : Ordre de mission · heures à valider'}${nativeReceipt(state)&&!state.validated?'':nativeDescription(state)}${state.error?` — ${state.error}`:''}`;
+  function description(state){
+    const auto=state.automatic_realization,confirmed=automaticReceipt(state);
+    const main=state.blocked?'Envoi bloqué · vérification par le gestionnaire':state.validated?'Heures validées dans Ogust':confirmed?(auto.source==='existing'?'Prestation déjà réalisée dans Ogust · horaires prévus conservés':'Réalisée automatiquement dans Ogust · horaires prévus conservés'):state.pending?'Enregistré sur ce téléphone · en attente d’envoi':nativeReceipt(state)?'Pointages confirmés · Ogust : Télégestion · heures à valider':!visibleReceipt(state)?'Pointage enregistré · transmission à Ogust à confirmer':state.status==='active'?'Début transmis · Ogust : Ordre de mission':'Pointages transmis · Ogust : Ordre de mission · heures à valider';
+    const detail=!confirmed&&auto?.status==='review_required'?` · ${messages[auto.error]||'Contrôle par l’agence requis.'}`:auto?.status==='pending'?' · Passage en Réalisé en attente':'';
+    return `${time(state.started_at)}${state.ended_at?` → ${time(state.ended_at)}`:''} · ${main}${confirmed||!nativeReceipt(state)||state.validated?nativeDescription(state):''}${detail}${state.error?` — ${state.error}`:''}`;
+  }
   function paintTools(tools,sid,state,allowValidation=true){
     const transmitting=state?syncing.has(syncKey(state)):false;
-    const signature=JSON.stringify([state?.status,state?.blocked,state?.start_photo,state?.end_photo,state?.pending,visibleReceipt(state),state?.telegestion?.status,state?.validated,transmitting,window.ACJ_INTERVENANTES_ROLE,allowValidation]);
+    const signature=JSON.stringify([state?.status,state?.blocked,state?.start_photo,state?.end_photo,state?.pending,visibleReceipt(state),state?.telegestion?.status,state?.automatic_realization?.status,state?.automatic_realization?.error,state?.validated,transmitting,window.ACJ_INTERVENANTES_ROLE,allowValidation]);
     if(tools.dataset.signature===signature)return;
-    tools.dataset.signature=signature;tools.replaceChildren();if(state?.start_photo)tools.appendChild(button('Photo début','',()=>viewPhoto(states.get(sid),'start')));if(state?.end_photo)tools.appendChild(button('Photo fin','',()=>viewPhoto(states.get(sid),'stop')));if(state?.pending)tools.appendChild(button('Réessayer l’envoi','',()=>retry(sid)));if(state&&!state.pending&&(needsSync(state)||state.telegestion?.status==='review_required')){const send=button(transmitting?'Transmission…':visibleReceipt(state)?'Vérifier Télégestion':'Transmettre à Ogust','pointageSync',()=>syncExisting(states.get(sid),true));send.disabled=transmitting;tools.appendChild(send);}if(allowValidation&&state?.status==='completed'&&visibleReceipt(state)&&!state.pending&&!state.validated&&window.ACJ_INTERVENANTES_ROLE==='admin')tools.appendChild(button('Valider les heures réelles','pointageValidate',()=>validate(states.get(sid))));
+    tools.dataset.signature=signature;tools.replaceChildren();if(state?.start_photo)tools.appendChild(button('Photo début','',()=>viewPhoto(states.get(sid),'start')));if(state?.end_photo)tools.appendChild(button('Photo fin','',()=>viewPhoto(states.get(sid),'stop')));if(state?.pending)tools.appendChild(button('Réessayer l’envoi','',()=>retry(sid)));if(state&&!state.pending&&(needsSync(state)||state.telegestion?.status==='review_required'||automaticReview(state))){const send=button(transmitting?'Transmission…':automaticReview(state)?'Vérifier le statut Ogust':visibleReceipt(state)?'Vérifier Télégestion':'Transmettre à Ogust','pointageSync',()=>syncExisting(states.get(sid),true));send.disabled=transmitting;tools.appendChild(send);}if(allowValidation&&state?.status==='completed'&&visibleReceipt(state)&&!state.pending&&!state.validated&&!automaticReceipt(state)&&window.ACJ_INTERVENANTES_ROLE==='admin')tools.appendChild(button('Valider les heures réelles','pointageValidate',()=>validate(states.get(sid))));
   }
   function paint(card,service){
     const sid=String(service.id_service||''),b=card.querySelector('.pointage');if(!b||!sid)return;
@@ -148,7 +160,7 @@
     try{currentOwner=selectedOwner;const cached=await all('states');if(attempt!==generation)return;states.clear();cached.filter(s=>s.owner===selectedOwner).forEach(s=>states.set(s.service_id,s));paintAll();
       const data=await call('pointage_day',{employee_id:eid,date:selectedDate});if(attempt!==generation||owner()!==selectedOwner||employee()!==eid||date()!==selectedDate)return;remoteActive=data.active||null;absences=data.absences||[];
       for(const state of data.pointages||[]){const local=states.get(state.service_id),differentStart=local?.blocked&&state.start_event_id!==local.start_event_id;if(local?.pending&&!differentStart)continue;await save({...local,...state,key:`${selectedOwner}:${state.service_id}`,owner:selectedOwner,pending:false,blocked:false,error:visibleReceipt(state)?null:local?.error||null});}
-      banner('Les heures réelles restent à valider par l’agence. L’état d’envoi dans Ogust est indiqué sous chaque prestation.');paintAll();flush();
+      banner('Début et fin : tolérance de ±10 min après confirmation dans Télégestion. Les écarts restent à contrôler par l’agence. L’état est indiqué sous chaque prestation.');paintAll();flush();
       for(const state of data.pointages||[]){if(attempt!==generation||owner()!==selectedOwner||employee()!==eid||date()!==selectedDate)break;const current=states.get(state.service_id);if(current&&!current.pending&&needsSync(current))await syncExisting(current);}
     }catch(e){if(attempt===generation){banner(message(e));if(e.message==='POINTAGE_LOCAL_STORAGE_UNAVAILABLE')currentOwner='';paintAll();}}
   }
@@ -159,5 +171,6 @@
   window.addEventListener('online',()=>{flush();refresh();});document.addEventListener('visibilitychange',()=>{if(!document.hidden){flush();refresh();}});
   setInterval(()=>{if(!document.hidden)paintAll();},1000);setInterval(()=>{if(!$('app')?.hidden&&owner()&&!busy){flush();refresh();}},60000);deepLink();
 })();
+
 
 
