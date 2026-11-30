@@ -102,8 +102,9 @@ async function exercise(role,branded=false) {
       assert.equal(select.disabled, false, 'Confirmed admin can choose an intervenante');
       assert.equal(doc.querySelector('.pilotBadge').textContent, 'Mode admin');
     } else {
-      assert.equal(nav[1].hidden, true, 'Administrative planning stays hidden');
-      assert.equal(nav[1].disabled, true);
+      assert.equal(nav[1].hidden, role === 'signed-out', 'Personal planning is available to signed-in intervenantes');
+      assert.equal(nav[1].disabled, role === 'signed-out');
+      assert.equal(doc.getElementById('acjPlanningMonthPanel').hidden, true, 'Administrative planning stays hidden');
       assert.equal(select.disabled, true);
       assert.equal(doc.querySelector('.pilotBadge').textContent, 'Mon planning');
       const write = doc.createElement('button');
