@@ -59,7 +59,7 @@
       const badge = node('span', states[record.status] || 'À vérifier', heading); badge.className = 'requestState state-' + record.status;
       if (info.can_manage && $('requestsScope').value !== 'mine') node('strong', record.employee_label, card);
       if (record.kind === 'advance') node('p', new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(record.amount_cents / 100), card);
-      else node('p', formatDate(record.start_date) + ' à ' + record.start_time + ' → ' + formatDate(record.end_date) + ' à ' + record.end_time, card);
+      else node('p', record.full_day ? formatDate(record.start_date) + ' → ' + formatDate(record.end_date) + ' · Journées entières' : formatDate(record.start_date) + ' à ' + record.start_time + ' → ' + formatDate(record.end_date) + ' à ' + record.end_time, card);
       if (record.note) node('p', record.note, card).className = 'requestNote';
       if (record.attachment) button('Télécharger le justificatif', card, () => download(record)).className = 'requestSecondary';
       if (record.ogust_id) node('p', 'Absence enregistrée dans Ogust · référence ' + record.ogust_id, card).className = 'requestReceipt';
@@ -158,8 +158,9 @@
         const result = await call('requests_options', {}, 'GET', false, c); if (!current(c) || !form.isConnected) return;
         const available = (result.options || []).filter(item => item.available);
         if (reasonCode) for (const item of available) option(reasonCode, item.label, item.value);
-        const ready = reasonCode ? available.length > 0 : available.some(item => item.value === (record.leave_type === 'unpaid' ? 'S' : 'Y'));
-        send.disabled = !ready; message.textContent = ready ? '' : 'L’enregistrement automatique est indisponible : aucun modèle Ogust utilisable pour ce motif. La demande reste à traiter.';
+        const modeReady = typeof record.full_day === 'boolean' && (record.full_day ? result.supports_full_days === true : result.full_day_only !== true);
+        const ready = modeReady && (reasonCode ? available.length > 0 : available.some(item => item.value === (record.leave_type === 'unpaid' ? 'S' : 'Y')));
+        send.disabled = !ready; message.textContent = ready ? '' : !modeReady ? 'Cette plage horaire nécessite une vérification par l’agence dans Ogust. La demande reste à traiter.' : 'L’enregistrement automatique est indisponible : aucun modèle Ogust utilisable pour ce motif. La demande reste à traiter.';
       }
       catch (error) { if (current(c) && message.isConnected) message.textContent = errors[error.message] || 'Les motifs Ogust sont indisponibles. Réessayez plus tard.'; }
     }
@@ -222,3 +223,4 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true }); else boot();
 })();
+

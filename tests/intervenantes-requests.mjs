@@ -6,10 +6,10 @@ const deps = path.resolve('tests',process.env.ACJ_DOM_TEST_DEPS || '../../dom-te
 const require = createRequire(path.join(deps,'acj-requests-test.cjs'));
 const { JSDOM } = require(path.join(deps,'jsdom/lib/api.js'));
 const pause = () => new Promise(resolve=>setTimeout(resolve,25));
-const row = { id:'77f0dd0b-8754-40cd-8b6c-18cdfeb25159',year:'2026',employee_id:'22',employee_label:'Salariée fixture',kind:'leave',leave_type:'paid',start_date:'2027-01-04',end_date:'2027-01-08',start_time:'00:00',end_time:'23:59',note:'Message privé fixture',status:'pending',version:2,created_at:'2026-11-30T11:00:00Z',history:[],attachment:{name:'Justificatif.pdf',type:'application/pdf',size:20}};
-async function fixture(admin=false,sourceReady=true) {
+const row = { id:'77f0dd0b-8754-40cd-8b6c-18cdfeb25159',year:'2026',employee_id:'22',employee_label:'Salariée fixture',kind:'leave',leave_type:'paid',full_day:true,start_date:'2027-01-04',end_date:'2027-01-08',start_time:'00:00',end_time:'24:00',note:'Message privé fixture',status:'pending',version:2,created_at:'2026-11-30T11:00:00Z',history:[],attachment:{name:'Justificatif.pdf',type:'application/pdf',size:20}};
+async function fixture(admin=false,sourceReady=true,fullDay=true) {
  const dom=new JSDOM('<!doctype html><head></head><body><section id="login" hidden></section><main id="app"><div class="top"><h1>Ma journée</h1><button id="logout">Quitter</button></div><button id="passwordAccessOpen">Accès salariés</button><div id="list">Planning fixture</div><nav class="bottomNav"><button class="navItem">Aujourd’hui</button><button class="navItem">Planning</button><button class="navItem">Liaison</button><button class="navItem">Paie</button><button class="navItem" id="requestsNav">Demandes</button></nav></main></body>',{url:'https://acj-intervenantes.vercel.app/',runScripts:'dangerously'});
- const w=dom.window,calls=[],downloads=[];let documents=[structuredClone(row)],fileResolve;
+ const w=dom.window,calls=[],downloads=[];let documents=[{...structuredClone(row),full_day:fullDay}],fileResolve;
  await pause(); w.ACJ_INTERVENANTES_ROLE=admin?'admin':'intervenante';
  w.localStorage.setItem('acj_intervenantes_google_token','acjs1.fixture');
  w.URL.createObjectURL=()=>{downloads.push('created');return 'blob:fixture';};w.URL.revokeObjectURL=()=>downloads.push('revoked');
@@ -24,7 +24,7 @@ async function fixture(admin=false,sourceReady=true) {
   if(action==='requests_list')data.requests=documents;
   if(action==='requests_create'){const created={...row,...body,id:body.id,employee_id:'11',employee_label:'Moi fixture',attachment:null};documents=[created];data.request=created;}
   if(action==='requests_decide'){data.request={...row,status:body.decision==='approve'?'approved':'rejected',ogust_id:body.decision==='approve'?'501':'',version:3};documents=[data.request];}
-  if(action==='requests_options')data.options=[{value:'Y',label:'Congé payé',available:sourceReady}];
+  if(action==='requests_options'){data.options=[{value:'Y',label:'Congé payé',available:sourceReady}];data.supports_full_days=true;data.full_day_only=true;}
   if(action==='requests_file')return new Promise(resolve=>{fileResolve=()=>resolve(new Response('%PDF-fixture',{headers:{'Content-Type':'application/pdf'}}));});
   if(action==='payslip_access')data.can_view_others=false;
   if(action==='payslip_list')data={...data,employee:{id_employee:'11',label:'Moi fixture'},documents:[]};
@@ -32,6 +32,13 @@ async function fixture(admin=false,sourceReady=true) {
  };
  w.eval(fs.readFileSync('intervenantes/payslips.js','utf8'));w.eval(fs.readFileSync('intervenantes/requests.js','utf8'));
  return {dom,w,calls,downloads,releaseFile:()=>fileResolve?.(),open:async()=>{w.document.getElementById('requestsNav').click();await pause();},close:()=>w.close()};
+}
+{
+ const f=await fixture(true,true,false);try{
+  await f.open();[...f.w.document.querySelectorAll('#requestsList button')].find(b=>b.textContent==='Valider').click();await pause();
+  const form=f.w.document.querySelector('.requestForm');assert.equal(form.querySelector('button[type=submit]').disabled,true);assert.match(form.textContent,/plage horaire nécessite une vérification/);
+  form.dispatchEvent(new f.w.Event('submit',{cancelable:true}));await pause();assert.equal(f.calls.filter(c=>c.action==='requests_decide').length,0,'An unsupported hourly request stays pending');
+ }finally{f.close();}
 }
 {
  const f=await fixture();try{
@@ -75,3 +82,4 @@ async function fixture(admin=false,sourceReady=true) {
  }finally{f.close();}
 }
 console.log('Intervenantes requests UI: OK (private lazy reads, employee/admin controls, one submission, explicit Ogust approval, attachments suppressed after navigation/logout, no private local persistence)');
+
