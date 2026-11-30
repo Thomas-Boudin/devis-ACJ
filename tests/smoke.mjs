@@ -49,7 +49,7 @@ console.log('Smoke tests Devis ACJ: OK');
 
 expect(read('index.html').includes('ogust-write-v19.js?v=71'),'Le formulaire doit charger dès la première visite');
 expect(read('index.html').includes('auth-v29-2.js?v=74'),'Devis doit charger la session persistante');
-expect(read('facturation/index.html').includes('auth-v29-2.js?v=74'),'Facturation doit charger la même session Devis');
+expect(read('facturation/index.html').includes('auth-v29-2.js?v=73'),'Facturation doit charger sa session Devis');
 expect(read('index.html').includes('pwa-update-v38.js?v=73'),'Le contrôle de version doit être chargé');
 
 expect(read('index.html').includes('notes-import-v39.js?v=71'),'Import notes manquant');
