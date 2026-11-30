@@ -58,7 +58,16 @@ async function fixture(role = 'intervenante') {
     assert.equal(doc.querySelectorAll('.selfMonthCell').length, 29, 'Leap February has 29 days');
     assert.equal(doc.querySelector('#selfMonthCalendar [aria-hidden="true"]').previousElementSibling.textContent, 'Dim', 'Weeks start on Monday');
     assert.equal(doc.getElementById('selfMonthSummary').textContent, '3prestations4 h 30heures prévues2jours avec intervention', 'Cancelled and foreign services do not inflate monthly totals');
+    const februarySecond = doc.querySelector('[data-date="2028-02-02"]');
+    assert.deepEqual([...februarySecond.querySelectorAll('.selfMonthCellClient')].map(element => element.textContent), ['Cliente <b>fixture</b>', 'Cliente <b>fixture</b>'], 'The month shows every client before opening a day');
+    assert.deepEqual([...februarySecond.querySelectorAll('.selfMonthCellSlotTime')].map(element => element.textContent), ['09:00 – 11:30', '14:00 – 15:00']);
+    assert.match(februarySecond.getAttribute('aria-label'), /Cliente <b>fixture<\/b>/);
+    assert.equal(doc.querySelector('#selfMonthCalendar b'), null, 'Month cell names are text, not markup');
+    assert.match(doc.querySelector('[data-date="2028-02-03"] .selfMonthCellSlot.isCancelled').textContent, /Annulée/);
+    assert.equal(doc.querySelector('[data-date="2028-02-01"] .selfMonthCellClient'), null);
+    doc.getElementById('selfMonthCalendarViewport').scrollLeft = 120;
     doc.querySelector('[data-date="2028-02-02"]').click();
+    assert.equal(doc.getElementById('selfMonthCalendarViewport').scrollLeft, 120, 'Selecting a day preserves the monthly scroll position');
     assert.equal(doc.querySelector('[data-date="2028-02-02"]').getAttribute('aria-pressed'), 'true');
     assert.match(doc.getElementById('selfMonthDay').textContent, /09:00 – 11:30/); assert.match(doc.getElementById('selfMonthDay').textContent, /Cliente <b>fixture<\/b>/);
     assert.equal(doc.querySelector('#selfMonthDay b'), null, 'Client names stay text, not HTML');
