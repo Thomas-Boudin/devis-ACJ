@@ -1,6 +1,6 @@
 (() => {
   const CARD_ID = 'acjNotificationCard';
-  const SW_PATH = './notification-sw.js?v=20260909-2';
+  const SW_PATH = './notification-sw.js?v=20261130-pwa-1';
   const PUSH_API = 'https://acj-ogust-proxy.vercel.app/api/intervenante-alert';
   const TOKEN_KEY = 'acj_intervenantes_google_token';
   const PUSH_EMPLOYEE_KEY = 'acj_intervenantes_push_employee';
@@ -30,7 +30,7 @@
 
   async function registration() {
     if (!supported()) throw new Error('NOT_SUPPORTED');
-    await navigator.serviceWorker.register(SW_PATH, { scope: './' });
+    await navigator.serviceWorker.register(SW_PATH, { scope: './', updateViaCache: 'none' });
     return navigator.serviceWorker.ready;
   }
 
@@ -211,3 +211,4 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
   else init();
 })();
+
