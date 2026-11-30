@@ -35,7 +35,7 @@ async function widget(standalone=false){
  w.eval(read('pwa.js'));w.document.dispatchEvent(new w.Event('DOMContentLoaded'));await new Promise(r=>setTimeout(r,0));return {dom,w,registrations};
 }
 {
- const f=await widget();assert.equal(f.registrations[0][0],'./notification-sw.js?v=20261130-pwa-1');assert.equal(f.registrations[0][1].scope,'./');assert.equal(f.registrations[0][1].updateViaCache,'none');assert.equal(f.w.document.querySelectorAll('.acjInstallButton').length,2);
+ const f=await widget();assert.equal(f.registrations[0][0],'./notification-sw.js?v=20261130-pwa-2');assert.equal(f.registrations[0][1].scope,'./');assert.equal(f.registrations[0][1].updateViaCache,'none');assert.equal(f.w.document.querySelectorAll('.acjInstallButton').length,2);
  const button=f.w.document.querySelector('.acjInstallButton');button.click();assert.ok(f.w.document.getElementById('acjInstallGuide'));f.w.document.querySelector('#acjInstallGuide button').click();
  let prompted=0;const event=new f.w.Event('beforeinstallprompt',{cancelable:true});event.prompt=async()=>prompted++;event.userChoice=Promise.resolve({outcome:'accepted'});f.w.dispatchEvent(event);assert.equal(event.defaultPrevented,true);button.click();await new Promise(r=>setTimeout(r,0));assert.equal(prompted,1);assert.equal(button.parentElement.hidden,false,'Acceptance alone is not a false claim that installation finished');
  f.w.dispatchEvent(new f.w.Event('appinstalled'));assert.ok([...f.w.document.querySelectorAll('.acjInstallEntry')].every(x=>x.hidden));assert.equal(f.w.localStorage.length,0);f.dom.window.close();

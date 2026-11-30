@@ -1,6 +1,6 @@
 (() => {
   const CARD_ID = 'acjNotificationCard';
-  const SW_PATH = './notification-sw.js?v=20261130-pwa-1';
+  const SW_PATH = './notification-sw.js?v=20261130-pwa-2';
   const PUSH_API = 'https://acj-ogust-proxy.vercel.app/api/intervenante-alert';
   const TOKEN_KEY = 'acj_intervenantes_google_token';
   const PUSH_EMPLOYEE_KEY = 'acj_intervenantes_push_employee';

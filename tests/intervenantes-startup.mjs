@@ -59,6 +59,7 @@ async function exercise(role,branded=false) {
         assert.equal(init.method || 'GET', 'GET', 'Bootstrap must only read Ogust');
         let data = { ok: true };
         if (action === 'password_status') data.available = true;
+        if (action === 'payslip_access') data.can_view_others = role === 'admin';
         if (action === 'role') data.role = role;
         if (action === 'config') data.employees = role === 'admin'
           ? [{ id_employee: 'employee-a', label: 'Intervenante A' }, { id_employee: 'employee-b', label: 'Intervenante B' }]
@@ -74,7 +75,7 @@ async function exercise(role,branded=false) {
   const w = dom.window;
   try {
     for (let attempt = 0; attempt < 80; attempt++) {
-      const booted = w.document.getElementById('acjPlanningMonthPanel') && w.document.getElementById('liaisonPanel');
+      const booted = w.document.getElementById('acjPlanningMonthPanel') && w.document.getElementById('liaisonPanel') && w.document.getElementById('payslipPanel');
       const ready = role === 'signed-out' || (w.document.getElementById('app').hidden === false && w.ACJ_INTERVENANTES_ROLE === role && w.document.querySelector('#list .client'));
       if (booted && ready) break;
       await pause(20);
@@ -118,6 +119,19 @@ async function exercise(role,branded=false) {
       assert.equal(select.value, 'employee-a');
       assert.ok(calls.includes('role') && calls.includes('config') && calls.includes('planning'));
       assert.equal(calls.filter(action=>action==='config').length,1,'The saved session is restored by only one bootstrap');
+    }
+    const beforePayroll=calls.length;
+    nav[3].click();await pause(30);
+    if(role==='signed-out'){
+      assert.equal(doc.getElementById('payslipPanel').hidden,true);
+      assert.equal(calls.length,beforePayroll,'Payroll stays inaccessible before sign-in');
+    }else{
+      assert.equal(doc.getElementById('payslipPanel').hidden,false);
+      assert.equal(doc.getElementById('app').dataset.acjView,'payslips');
+      assert.ok(calls.includes(role==='admin'?'payslip_employees':'payslip_list'));
+      nav[0].click();await pause(30);
+      assert.equal(doc.getElementById('payslipPanel').hidden,true);
+      assert.equal(doc.querySelector('#list .client').textContent,'Client test','Returning from payroll preserves the planning');
     }
     return { role, calls: calls.length,branded };
   } finally {
