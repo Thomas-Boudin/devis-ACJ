@@ -151,9 +151,16 @@
     const reason = field(form, action === 'reject' ? 'Motif du refus' : 'Message (facultatif)', 'textarea', 'reason', action === 'reject'); reason.maxLength = 500; reason.minLength = action === 'reject' ? 3 : 0;
     const message = node('p', null, form); message.setAttribute('role', 'status');
     const send = node('button', action === 'reject' ? 'Refuser la demande' : record.kind === 'advance' ? 'Accepter l’acompte' : 'Valider et enregistrer dans Ogust', form); send.type = 'submit'; send.className = 'requestPrimary';
-    if (record.kind === 'absence' && action === 'approve') {
-      reasonCode = field(form, 'Motif d’absence dans Ogust', 'select', 'absence_status'); form.insertBefore(reasonCode.parentElement, reason.parentElement); option(reasonCode, 'Choisir un motif', ''); send.disabled = true; message.textContent = 'Chargement des motifs d’absence…';
-      try { const result = await call('requests_options', {}, 'GET', false, c); if (!current(c) || !form.isConnected) return; for (const item of result.options || []) if (item.available) option(reasonCode, item.label, item.value); send.disabled = false; message.textContent = ''; }
+    if (record.kind !== 'advance' && action === 'approve') {
+      if (record.kind === 'absence') { reasonCode = field(form, 'Motif d’absence dans Ogust', 'select', 'absence_status'); form.insertBefore(reasonCode.parentElement, reason.parentElement); option(reasonCode, 'Choisir un motif', ''); }
+      send.disabled = true; message.textContent = 'Vérification du paramétrage Ogust…';
+      try {
+        const result = await call('requests_options', {}, 'GET', false, c); if (!current(c) || !form.isConnected) return;
+        const available = (result.options || []).filter(item => item.available);
+        if (reasonCode) for (const item of available) option(reasonCode, item.label, item.value);
+        const ready = reasonCode ? available.length > 0 : available.some(item => item.value === (record.leave_type === 'unpaid' ? 'S' : 'Y'));
+        send.disabled = !ready; message.textContent = ready ? '' : 'L’enregistrement automatique est indisponible : aucun modèle Ogust utilisable pour ce motif. La demande reste à traiter.';
+      }
       catch (error) { if (current(c) && message.isConnected) message.textContent = errors[error.message] || 'Les motifs Ogust sont indisponibles. Réessayez plus tard.'; }
     }
     form.onsubmit = async event => {
