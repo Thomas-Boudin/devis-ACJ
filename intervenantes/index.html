@@ -142,7 +142,7 @@ function restoreSession(){
 }
 $('employee').addEventListener('change',loadPlanning);$('prev').onclick=()=>setDate(plus(date,-1));$('next').onclick=()=>setDate(plus(date,1));$('dateButton').onclick=()=>typeof $('datePicker').showPicker==='function'?$('datePicker').showPicker():$('datePicker').click();$('datePicker').onchange=()=>$('datePicker').value&&setDate($('datePicker').value);$('logout').onclick=()=>{sessionGeneration++;clearSession();$('app').hidden=true;$('login').hidden=false;$('loginStatus').textContent='';window.google?.accounts?.id?.disableAutoSelect?.()};setDate(date);restoreSession();
 </script>
-<script src="./role-guard.js?v=20261014-4"></script>
+<script src="./role-guard.js?v=20261130-month-1"></script>
 <script src="./planning-month.js?v=20260909-4"></script>
 <script src="./pointage-local.js?v=20261130-telegestion-only-1"></script>
 <script src="./telegestion-connection.js?v=20261130-all-3"></script>
@@ -152,6 +152,7 @@ $('employee').addEventListener('change',loadPlanning);$('prev').onclick=()=>setD
 <script src="./password-login.js?v=20261130-acj-3"></script>
 <script src="./payslips.js?v=20261130-2"></script>
 <script src="./requests.js?v=20261130-3"></script>
+<script src="./planning-self-month.js?v=20261130-1"></script>
 </body>
 </html>
 

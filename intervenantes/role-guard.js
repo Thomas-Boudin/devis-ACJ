@@ -33,9 +33,8 @@
   function hideAdminUi() {
     const nav = navItems();
     if (nav[1]) {
-      nav[1].hidden = true;
-      nav[1].disabled = true;
-      nav[1].classList.remove('active');
+      nav[1].hidden = false;
+      nav[1].disabled = false;
     }
     const panel = document.getElementById('acjPlanningMonthPanel');
     if (panel) panel.hidden = true;
@@ -116,6 +115,7 @@
       if (nav[1] && (event.target === nav[1] || nav[1].contains(event.target))) {
         event.preventDefault();
         event.stopImmediatePropagation();
+        document.dispatchEvent(new Event('acj:own-planning-open'));
       }
     }, true);
   }
