@@ -7,7 +7,7 @@ const require = createRequire(path.join(deps,'acj-requests-test.cjs'));
 const { JSDOM } = require(path.join(deps,'jsdom/lib/api.js'));
 const pause = () => new Promise(resolve=>setTimeout(resolve,25));
 const row = { id:'77f0dd0b-8754-40cd-8b6c-18cdfeb25159',year:'2026',employee_id:'22',employee_label:'Salariée fixture',kind:'leave',leave_type:'paid',start_date:'2027-01-04',end_date:'2027-01-08',start_time:'00:00',end_time:'23:59',note:'Message privé fixture',status:'pending',version:2,created_at:'2026-11-30T11:00:00Z',history:[],attachment:{name:'Justificatif.pdf',type:'application/pdf',size:20}};
-async function fixture(admin=false) {
+async function fixture(admin=false,sourceReady=true) {
  const dom=new JSDOM('<!doctype html><head></head><body><section id="login" hidden></section><main id="app"><div class="top"><h1>Ma journée</h1><button id="logout">Quitter</button></div><button id="passwordAccessOpen">Accès salariés</button><div id="list">Planning fixture</div><nav class="bottomNav"><button class="navItem">Aujourd’hui</button><button class="navItem">Planning</button><button class="navItem">Liaison</button><button class="navItem">Paie</button><button class="navItem" id="requestsNav">Demandes</button></nav></main></body>',{url:'https://acj-intervenantes.vercel.app/',runScripts:'dangerously'});
  const w=dom.window,calls=[],downloads=[];let documents=[structuredClone(row)],fileResolve;
  await pause(); w.ACJ_INTERVENANTES_ROLE=admin?'admin':'intervenante';
@@ -24,7 +24,7 @@ async function fixture(admin=false) {
   if(action==='requests_list')data.requests=documents;
   if(action==='requests_create'){const created={...row,...body,id:body.id,employee_id:'11',employee_label:'Moi fixture',attachment:null};documents=[created];data.request=created;}
   if(action==='requests_decide'){data.request={...row,status:body.decision==='approve'?'approved':'rejected',ogust_id:body.decision==='approve'?'501':'',version:3};documents=[data.request];}
-  if(action==='requests_options')data.options=[{value:'Y',label:'Congé payé',available:true}];
+  if(action==='requests_options')data.options=[{value:'Y',label:'Congé payé',available:sourceReady}];
   if(action==='requests_file')return new Promise(resolve=>{fileResolve=()=>resolve(new Response('%PDF-fixture',{headers:{'Content-Type':'application/pdf'}}));});
   if(action==='payslip_access')data.can_view_others=false;
   if(action==='payslip_list')data={...data,employee:{id_employee:'11',label:'Moi fixture'},documents:[]};
@@ -50,10 +50,19 @@ async function fixture(admin=false) {
  const f=await fixture(true);try{
   await f.open();const approve=[...f.w.document.querySelectorAll('#requestsList button')].find(b=>b.textContent==='Valider');assert.ok(approve);approve.click();
   const form=f.w.document.querySelector('.requestForm');assert.match(form.textContent,/ajoute cette absence dans Ogust/);
+  await pause();
   form.dispatchEvent(new f.w.Event('submit',{cancelable:true}));await pause();
   const decision=f.calls.find(c=>c.action==='requests_decide');assert.equal(decision.body.employee_id,'22');assert.equal(decision.body.confirm,true);
   f.w.document.getElementById('requestsScope').value='all';f.w.document.getElementById('requestsScope').dispatchEvent(new f.w.Event('change'));await pause();
   assert.match(f.w.document.getElementById('requestsList').textContent,/Absence enregistrée dans Ogust/);
+ }finally{f.close();}
+}
+{
+ const f=await fixture(true,false);try{
+  await f.open();[...f.w.document.querySelectorAll('#requestsList button')].find(b=>b.textContent==='Valider').click();await pause();
+  const form=f.w.document.querySelector('.requestForm'),submit=form.querySelector('button[type=submit]');
+  assert.equal(submit.disabled,true,'Unavailable paid leave templates cannot be approved');assert.match(form.textContent,/aucun modèle Ogust utilisable/);
+  form.dispatchEvent(new f.w.Event('submit',{cancelable:true}));await pause();assert.equal(f.calls.filter(c=>c.action==='requests_decide').length,0);
  }finally{f.close();}
 }
 {
