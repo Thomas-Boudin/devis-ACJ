@@ -91,8 +91,11 @@
   }
   function schedule() { clearTimeout(timer); if (opened && records.some(r => r.status === 'processing') && pollCount++ < 6) timer = setTimeout(() => reconcile(), 12000); }
   async function load() {
+    if (!opened) return;
+    if (!info) return open();
     clear(); controller = new AbortController(); const c = capture(); status('Chargement des demandes…'); pollCount = 0;
-    try { const result = await call('requests_list', { year: c.year, scope: c.scope === 'mine' ? 'mine' : 'all' }, 'GET', false, c); if (!current(c)) return; records = result.requests || []; render(); status(''); schedule(); }
+    $('requestsYear').parentElement.hidden = c.scope === 'pending' && info?.can_manage;
+    try { const result = await call('requests_list', { year: c.year, scope: c.scope }, 'GET', false, c); if (!current(c)) return; records = result.requests || []; render(); status(''); schedule(); }
     catch (error) { if (current(c)) feedback(error); }
   }
   async function readAttachment(file) {
@@ -194,14 +197,14 @@
   function boot() {
     const app = $('app'), nav = $('requestsNav'); if (!app || !nav) return;
     const panel = node('section'); panel.id = 'requestsPanel'; panel.hidden = true;
-    panel.innerHTML = '<div class="requestsIntro"><h2 id="requestsIntroTitle">Mes demandes</h2><p>Congés, absences et acomptes. Retrouvez ici les réponses de votre agence.</p></div><div class="requestsToolbar"><label>Voir <select id="requestsScope"><option value="pending">À traiter</option><option value="all">Toutes les demandes</option><option value="mine">Mes demandes</option></select></label><label>Année <select id="requestsYear"></select></label><button id="requestsReload" type="button">Actualiser</button></div><div class="requestActions"><button id="requestsNew" class="requestPrimary" type="button" hidden>Nouvelle demande</button><button id="requestsPush" class="requestSecondary" type="button" hidden>Activer les notifications</button></div><p id="requestsStatus" role="status" aria-live="polite"></p><div id="requestsList"></div>';
+    panel.innerHTML = '<div class="requestsIntro"><h2 id="requestsIntroTitle">Mes demandes</h2><p>Congés, absences et acomptes. Retrouvez ici les réponses de votre agence.</p></div><div class="requestsToolbar"><label>Voir <select id="requestsScope"><option value="pending">À traiter</option><option value="all">Toutes les demandes</option><option value="mine">Mes demandes</option></select></label><label>Déposées en <select id="requestsYear"></select></label><button id="requestsReload" type="button">Actualiser</button></div><div class="requestActions"><button id="requestsNew" class="requestPrimary" type="button" hidden>Nouvelle demande</button><button id="requestsPush" class="requestSecondary" type="button" hidden>Activer les notifications</button></div><p id="requestsStatus" role="status" aria-live="polite"></p><div id="requestsList"></div>';
     app.insertBefore(panel, document.querySelector('.bottomNav')); const year = Number(new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'Europe/Paris' }).format(new Date()));
     for (let n = year; n >= Math.max(2024, year - 6); n--) option($('requestsYear'), String(n), String(n)); $('requestsYear').value = String(year);
     document.querySelectorAll('.bottomNav .navItem').forEach(item => item.addEventListener('click', () => item === nav ? open() : close(), true));
     $('requestsReload').onclick = load; $('requestsYear').onchange = load; $('requestsScope').onchange = load; $('requestsNew').onclick = createForm; $('requestsPush').onclick = push;
     const sourceCheck = button('Vérifier la liaison Ogust', panel, async () => {
       const c = capture(); sourceCheck.disabled = true; status('Vérification de la liaison avec Ogust…');
-      try { const result = await call('requests_options', {}, 'GET', false, c); if (current(c)) status(result.options?.some(x => x.value === 'Y' && x.available) ? 'La liaison Ogust est prête pour les congés payés.' : 'La liaison répond, mais le paramétrage des congés payés doit être vérifié par l’agence.'); }
+      try { const result = await call('requests_options', {}, 'GET', false, c); if (current(c)) status(result.options?.some(x => x.value === 'Y' && x.available) ? 'Connexion Ogust confirmée : le motif Congé payé est disponible.' : 'La liaison répond, mais le paramétrage des congés payés doit être vérifié par l’agence.'); }
       catch (error) { if (current(c)) feedback(error); }
       finally { sourceCheck.disabled = false; }
     }); sourceCheck.className = 'requestSecondary'; sourceCheck.id = 'requestsSourceCheck'; sourceCheck.hidden = true;
