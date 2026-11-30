@@ -1,7 +1,8 @@
-const CACHE='acj-intervenantes-pwa-v4';
+const CACHE='acj-intervenantes-pwa-v5';
 const CACHE_PREFIX='acj-intervenantes-pwa-';
 const ASSETS=[
   './index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png','./pwa.js',
+  './icon-acj-192.png','./icon-acj-512.png','./icon-acj-maskable-512.png',
   './note-filter.js','./google-loader.js','./role-guard.js','./password-login.js','./requests.js',
   './pointage-local.js','./telegestion-connection.js','./payslips.js','./planning-month.js','./planning-self-month.js',
   './planning-visual.js','./planning-dnd.js','./planning-cancel.js','./planning-replacement.js',
@@ -50,6 +51,7 @@ self.addEventListener('push', (event) => {
 
   const title = String(payload.title || 'ACJ Services');
   const options = {
+    icon: new URL('./icon-acj-192.png', self.registration.scope).href,
     body: String(payload.body || 'Nouvelle alerte terrain.'),
     tag: String(payload.tag || 'acj-terrain-alert'),
     renotify: true,
