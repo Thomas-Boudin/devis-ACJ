@@ -1,7 +1,7 @@
 {
   "id": "./",
   "name": "ACJ Intervenantes",
-  "short_name": "Intervenantes",
+  "short_name": "ACJ Intervenantes",
   "description": "Votre planning, vos clients et vos pointages ACJ Services.",
   "lang": "fr",
   "start_url": "./",

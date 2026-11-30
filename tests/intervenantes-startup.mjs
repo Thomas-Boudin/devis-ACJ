@@ -11,7 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-async function exercise(role) {
+async function exercise(role,branded=false) {
   const deps = path.resolve(here, process.env.ACJ_DOM_TEST_DEPS || '../../dom-test/node_modules');
   const require = createRequire(path.join(deps, 'acj-dom-test.cjs'));
   const { JSDOM, ResourceLoader, VirtualConsole } = require(path.join(deps, 'jsdom/lib/api.js'));
@@ -23,6 +23,7 @@ async function exercise(role) {
   class LocalScripts extends ResourceLoader {
     fetch(url) {
       const parsed = new URL(url);
+      if(parsed.origin==='https://acj-intervenantes.vercel.app')return Promise.resolve(fs.readFileSync(path.join(root,'intervenantes',parsed.pathname)));
       const prefix = '/devis-ACJ/';
       if (parsed.origin !== 'https://thomas-boudin.github.io' || !parsed.pathname.startsWith(prefix)) return null;
       return Promise.resolve(fs.readFileSync(path.join(root, parsed.pathname.slice(prefix.length))));
@@ -30,7 +31,7 @@ async function exercise(role) {
   }
   const html = fs.readFileSync(path.join(root, 'intervenantes/index.html'), 'utf8');
   const dom = new JSDOM(html, {
-    url: 'https://thomas-boudin.github.io/devis-ACJ/intervenantes/?v=20260908-4',
+    url: branded?'https://acj-intervenantes.vercel.app/':'https://thomas-boudin.github.io/devis-ACJ/intervenantes/?v=20260908-4',
     resources: new LocalScripts(),
     runScripts: 'dangerously',
     pretendToBeVisual: true,
@@ -118,16 +119,16 @@ async function exercise(role) {
       assert.ok(calls.includes('role') && calls.includes('config') && calls.includes('planning'));
       assert.equal(calls.filter(action=>action==='config').length,1,'The saved session is restored by only one bootstrap');
     }
-    return { role, calls: calls.length };
+    return { role, calls: calls.length,branded };
   } finally {
     w.close();
   }
 }
 
 if (isMainThread) {
-  for (const role of ['signed-out', 'intervenante', 'admin']) {
+  for (const branded of [false,true])for (const role of ['signed-out', 'intervenante', 'admin']) {
     const result = await new Promise((resolve, reject) => {
-      const worker = new Worker(new URL(import.meta.url), { workerData: role });
+      const worker = new Worker(new URL(import.meta.url), { workerData: {role,branded} });
       const timeout = setTimeout(() => {
         worker.terminate();
         reject(new Error(`Intervenantes bootstrap froze or failed to finish (${role})`));
@@ -144,12 +145,13 @@ if (isMainThread) {
         if (code !== 0) reject(new Error(`Intervenantes worker stopped (${role}, ${code})`));
       });
     });
-    console.log(`Intervenantes startup OK: ${result.role} (${result.calls} mocked reads)`);
+    console.log(`Intervenantes startup OK: ${result.role}, ${result.branded?'branded':'legacy'} host (${result.calls} mocked reads)`);
   }
 } else {
-  exercise(workerData).then(
+  exercise(workerData.role,workerData.branded).then(
     result => parentPort.postMessage(result),
     error => parentPort.postMessage({ error: error.stack || error.message })
   );
 }
+
 

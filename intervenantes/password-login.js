@@ -72,7 +72,8 @@
             const result = await call('password_invite', { employee_id: employee.id_employee, confirm: true }, true);
             if (request !== managerRequest || token() !== expectedToken || window.ACJ_INTERVENANTES_ROLE !== 'admin') return;
             const url = new URL(result.activation_url);
-            if (url.origin !== 'https://thomas-boudin.github.io' || url.pathname !== '/devis-ACJ/intervenantes/') throw new Error('PASSWORD_UNAVAILABLE');
+            const activationPages=new Set(['https://acj-intervenantes.vercel.app/','https://thomas-boudin.github.io/devis-ACJ/intervenantes/']);
+            if (!activationPages.has(url.origin+url.pathname) || url.username || url.password) throw new Error('PASSWORD_UNAVAILABLE');
             $('passwordInviteName').textContent = result.employee.label + ' — ' + result.employee.email;
             $('passwordInviteLink').value = result.activation_url; $('passwordInviteResult').hidden = false;
             const sent = result.email_sent === true && result.email_status === 'accepted';
@@ -136,3 +137,4 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true }); else boot();
 })();
+
