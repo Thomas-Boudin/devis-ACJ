@@ -60,6 +60,7 @@
         const name = document.createElement('strong'); name.textContent = employee.label;
         const email = document.createElement('p'); email.textContent = employee.email || 'Adresse e-mail à renseigner dans Ogust';
         const status = document.createElement('p'); status.className = 'muted';
+        if (employee.password_role === 'admin') { const access = document.createElement('p'); access.textContent = 'Administrateur avec e-mail et mot de passe'; row.appendChild(access); }
         status.textContent = !employee.can_create
           ? ({ EMAIL_MISSING: 'Renseignez une adresse e-mail dans Ogust.', EMAIL_AMBIGUOUS: 'Cette adresse appartient à plusieurs fiches Ogust.', ADMIN_GOOGLE_ONLY: 'Compte administrateur : connexion Google.' })[employee.reason] || 'Accès indisponible'
           : employee.active ? 'Accès actif' : employee.invitation_pending ? 'Lien déjà créé' : 'Accès à créer';
@@ -89,7 +90,7 @@
             if (request === managerRequest) $('passwordAccountsStatus').textContent = window.loginMessage(error.message);
           } finally { button.disabled = !employee.can_create; }
         };
-        row.append(name, email, status, button); $('passwordAccountsList').appendChild(row);
+        row.prepend(name, email); row.append(status, button); $('passwordAccountsList').appendChild(row);
       }
     } catch (error) { if (request === managerRequest) $('passwordAccountsStatus').textContent = window.loginMessage(error.message); }
   }

@@ -44,7 +44,7 @@
   <button id="passwordActivate" type="submit" disabled>Activer mon accès</button>
 </form>
 <p id="passwordStatus" class="status" role="status" aria-live="polite">Vérification de l’accès…</p>
-<div class="authDivider">ou</div><div id="googleButton" class="google"></div><p class="muted">Gestion de l’agence : utilisez votre compte Google.</p><p id="loginStatus" class="status" role="status" aria-live="polite"></p></section></main>
+<div class="authDivider">ou</div><div id="googleButton" class="google"></div><p class="muted">Accès agence : connectez-vous avec votre compte autorisé.</p><p id="loginStatus" class="status" role="status" aria-live="polite"></p></section></main>
 <div id="app" class="app" hidden>
 <header class="top"><div class="brandRow"><div class="miniLogo">ACJ</div><div><div class="eyebrow">ACJ SERVICES</div><h1>Ma journée</h1></div></div><button id="logout" class="logout">Quitter</button></header>
 <button id="passwordAccessOpen" class="acjPasswordManager" type="button" hidden>Accès salariés</button>
@@ -89,7 +89,7 @@ function clearSession(){
 function loginMessage(code){
   return ({
     AUTH_FORBIDDEN:'Cette adresse n’est pas autorisée. Contactez l’agence.',
-    AUTH_INVALID:'Connexion Google refusée. Reconnectez-vous.',
+    AUTH_INVALID:'Session expirée ou connexion refusée. Reconnectez-vous.',
     EMPLOYEE_ACCOUNT_NOT_LINKED:'Cette adresse ne correspond à aucune fiche intervenante active dans Ogust. Contactez l’agence.',
     EMPLOYEE_ACCOUNT_AMBIGUOUS:'Plusieurs fiches intervenantes utilisent cette adresse. Contactez l’agence.',
     SESSION_UNAVAILABLE:'Connexion indisponible. Réessayez.'
@@ -149,7 +149,7 @@ $('employee').addEventListener('change',loadPlanning);$('prev').onclick=()=>setD
 <script src="./planning-swipe.js?v=20261008-3"></script>
 <script src="./liaison-local.js?v=20260908-3"></script>
 <script src="./notifications-local.js?v=20261130-pwa-2"></script>
-<script src="./password-login.js?v=20261130-acj-1"></script>
+<script src="./password-login.js?v=20261130-acj-2"></script>
 <script src="./payslips.js?v=20261130-1"></script>
 </body>
 </html>
