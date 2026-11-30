@@ -109,7 +109,17 @@ for (const role of ['signed-out', 'admin']) {
   const f = await fixture(role); try {
     await f.open(); assert.equal(f.w.document.getElementById('selfMonthPanel').hidden, true);
     if (role === 'signed-out') assert.equal(f.calls.length, 0);
-    else { assert.equal(f.w.document.getElementById('acjPlanningMonthPanel').hidden, false); assert.ok(f.calls.some(call => call.action === 'month')); }
+    else {
+      const doc = f.w.document, panel = doc.getElementById('acjPlanningMonthPanel');
+      assert.equal(panel.hidden, false); assert.ok(f.calls.some(call => call.action === 'month'));
+      assert.ok(panel.querySelectorAll('.acjDayClient').length >= 4, 'The administrator month also shows clients before opening a day');
+      assert.equal(panel.querySelector('.acjDayClient').textContent, 'Cliente <b>fixture</b>');
+      assert.equal(panel.querySelector('.acjDayAppointment b'), null, 'Administrator client names are escaped');
+      assert.equal(panel.querySelector('.acjDayTime').textContent, '09:00 – 11:30');
+      assert.ok(panel.querySelector('.acjDayAppointment.cancelled .acjDayCancelled'));
+      assert.equal(panel.querySelector('.acjPlanningScroll').getAttribute('tabindex'), '0');
+      assert.equal(panel.textContent.includes('Other employee secret'), false);
+    }
   } finally { f.close(); }
 }
 console.log('Intervenantes month UI: OK (personal read-only calendar, totals, cancellations, client names, daily pointage navigation, all tabs, leap/DST/year boundaries, retry, stale responses, logout privacy, existing admin planning)');
