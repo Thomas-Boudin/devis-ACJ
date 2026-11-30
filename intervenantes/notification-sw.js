@@ -1,4 +1,4 @@
-const CACHE='acj-intervenantes-pwa-v7';
+const CACHE='acj-intervenantes-pwa-v8';
 const CACHE_PREFIX='acj-intervenantes-pwa-';
 const ASSETS=[
   './index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png','./pwa.js',
