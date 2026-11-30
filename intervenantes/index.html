@@ -48,7 +48,7 @@
 <div id="app" class="app" hidden>
 <header class="top"><div class="brandRow"><div class="miniLogo">ACJ</div><div><div class="eyebrow">ACJ SERVICES</div><h1>Ma journée</h1></div></div><button id="logout" class="logout">Quitter</button></header>
 <button id="passwordAccessOpen" class="acjPasswordManager" type="button" hidden>Accès salariés</button>
-<section class="pilot"><span class="pilotBadge">Mode pilote</span><select id="employee"><option value="" selected disabled>Choisir une intervenante</option></select></section>
+<section class="pilot"><span class="pilotBadge">Intervenante</span><select id="employee"><option value="" selected disabled>Choisir une intervenante</option></select></section>
 <section class="datebar"><button id="prev" aria-label="Jour précédent">‹</button><button id="dateButton" class="dateMain"><strong id="dateTitle"></strong><span id="dateSub"></span></button><button id="next" aria-label="Jour suivant">›</button><input id="datePicker" type="date"></section>
 <div class="dayStrip"><div><div class="dayTitle" id="dayHeading">Aujourd'hui</div><div class="dayMeta" id="dayMeta">Choisissez une intervenante</div></div><div class="sync"><span class="syncDot"></span>Ogust</div></div>
 <section class="summary"><div class="summaryMain"><strong id="count">—</strong></div><div class="summarySub"><span id="hours">—</span> prévues</div></section>
@@ -145,7 +145,7 @@ $('employee').addEventListener('change',loadPlanning);$('prev').onclick=()=>setD
 <script src="./role-guard.js?v=20261014-4"></script>
 <script src="./planning-month.js?v=20260909-4"></script>
 <script src="./pointage-local.js?v=20261130-tolerance10-1"></script>
-<script src="./telegestion-connection.js?v=20261130-pauline-2"></script>
+<script src="./telegestion-connection.js?v=20261130-all-3"></script>
 <script src="./planning-swipe.js?v=20261008-3"></script>
 <script src="./liaison-local.js?v=20260908-3"></script>
 <script src="./notifications-local.js?v=20261130-pwa-3"></script>
@@ -154,6 +154,7 @@ $('employee').addEventListener('change',loadPlanning);$('prev').onclick=()=>setD
 <script src="./requests.js?v=20261130-3"></script>
 </body>
 </html>
+
 
 
 
