@@ -22,7 +22,8 @@ function fixture(role='admin',mfa=false){
  const f=fixture('intervenante');assert.equal(f.w.document.getElementById('nativeConnectionPanel'),null);assert.equal(f.calls.length,0);f.dom.window.close();
 }
 {
- const f=fixture(),d=f.w.document;d.querySelector('#nativeConnectionPanel button').click();await settle(()=>f.calls.length===1);const dialog=d.getElementById('nativeConnectionDialog'),form=dialog.querySelector('form'),user=form.querySelector('input[type=text]'),password=form.querySelector('input[type=password]');
+ const f=fixture(),d=f.w.document;assert.match(d.getElementById('nativeConnectionPanel').textContent,/Aline et Pauline/);d.querySelector('#nativeConnectionPanel button').click();await settle(()=>f.calls.length===1);const dialog=d.getElementById('nativeConnectionDialog'),form=dialog.querySelector('form'),user=form.querySelector('input[type=text]'),password=form.querySelector('input[type=password]');
+ assert.match(dialog.textContent,/Aline Boudin et Pauline Gary/);assert.match(form.querySelector('input[type=checkbox]').parentElement.textContent,/Aline et Pauline/);
  user.value='fixture-manager';password.value='fixture-password';form.dispatchEvent(new f.w.Event('submit',{cancelable:true}));await settle(()=>form.querySelectorAll('select option').length===2);
  assert.equal(f.calls.filter(c=>c.action==='pointage_native_connect').length,0,'Account discovery does not save credentials');
  form.querySelector('select').value='900';form.dispatchEvent(new f.w.Event('submit',{cancelable:true}));await pause(20);assert.equal(f.calls.filter(c=>c.action==='pointage_native_connect').length,0,'Explicit consent is required before storing the connection');
@@ -34,3 +35,4 @@ function fixture(role='admin',mfa=false){
  assert.equal(f.calls.filter(c=>c.action==='pointage_native_connect').length,0);d.querySelector('footer button').click();assert.equal(d.getElementById('nativeConnectionDialog'),null);assert.deepEqual(f.errors,[]);f.dom.window.close();
 }
 console.log('Native connection UI: OK (admin-only, account choice, explicit consent, no local password storage, cleared fields and MFA)');
+
