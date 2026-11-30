@@ -33,8 +33,8 @@
   function hideAdminUi() {
     const nav = navItems();
     if (nav[1]) {
-      nav[1].hidden = false;
-      nav[1].disabled = false;
+      nav[1].hidden = !token();
+      nav[1].disabled = !token();
     }
     const panel = document.getElementById('acjPlanningMonthPanel');
     if (panel) panel.hidden = true;

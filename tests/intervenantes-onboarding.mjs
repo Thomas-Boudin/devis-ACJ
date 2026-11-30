@@ -146,7 +146,8 @@ async function exercise(scenario){
         await w.googleLogin({credential:'fixture-google-intervenante'});
         await until(()=>!doc.getElementById('app').hidden&&w.ACJ_INTERVENANTES_ROLE==='intervenante','A second account receives its own access');
         assert.equal(select.value,'11');assert.equal(select.disabled,true);
-        assert.equal(doc.querySelectorAll('.bottomNav .navItem')[1].hidden,true);
+        assert.equal(doc.querySelectorAll('.bottomNav .navItem')[1].hidden,false,'A new employee session keeps personal Planning access');
+        assert.equal(doc.getElementById('acjPlanningMonthPanel').hidden,true,'Administrative planning stays hidden after the account switch');
       }else{
         assert.equal(select.disabled,true,'An employee is locked to their own Ogust record');
         doc.getElementById('acjNotificationEnable').click();
@@ -174,4 +175,5 @@ if(isMainThread){
 }else{
   exercise(workerData).then(result=>parentPort.postMessage(result),error=>parentPort.postMessage({error:error.stack||error.message}));
 }
+
 
