@@ -70,6 +70,13 @@
     }
   }
 
+  if (window.ACJ_LIAISON_SERVER) {
+    document.addEventListener('acj:liaison-received', event => {
+      const record = event.detail?.message;
+      if (record?.author_role === 'intervenante' && allowed.has(record.kind)) sendAlert({ eventType: record.kind, message: record.message, serviceId: record.service_id || '', clientName: record.client_name || '' });
+    });
+    return;
+  }
   document.addEventListener('click', (event) => {
     const action = event.target?.closest?.('[data-liaison-action]');
     if (action) {
