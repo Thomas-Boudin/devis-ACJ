@@ -81,6 +81,13 @@ async function fixture({admin=false,initial=[],delayPlanning=false}={}){
 }
 {
   const f=await fixture();try{
+    await f.open();const audience=f.w.document.getElementById('liaisonAudience');audience.value='client';audience.dispatchEvent(new f.w.Event('change'));f.w.document.getElementById('liaisonMessage').value='SMS fixture à vérifier';f.w.document.getElementById('liaisonSend').click();await pause();await pause();
+    const link=f.w.document.querySelector('#liaisonSmsDraft a');assert.ok(link);assert.match(link.getAttribute('href'),/^sms:\+33612345678\?body=/);assert.match(decodeURIComponent(link.getAttribute('href')),/SMS fixture à vérifier/);assert.equal(f.calls.filter(c=>c.action==='liaison_create').length,0,'A client-only SMS draft is not silently copied to the agency');
+    f.w.localStorage.removeItem('acj_intervenantes_google_token');f.w.document.dispatchEvent(new f.w.Event('acj:session-changed'));assert.equal(f.w.document.getElementById('liaisonSmsDraft').textContent,'','A customer SMS destination is cleared on logout');
+  }finally{f.close();}
+}
+{
+  const f=await fixture();try{
     await f.open();f.w.document.querySelector('[data-liaison-action="delay"]').click();await pause();assert.equal(f.w.document.querySelector('[data-recipient="client"]').checked,false,'A quick agency alert does not silently launch an unrequested client SMS');
     f.w.document.querySelector('.liaisonConfirm').click();await pause();await pause();assert.equal(f.calls.filter(c=>c.action==='liaison_create').length,1);assert.equal(f.calls.find(c=>c.action==='liaison_create').body.kind,'delay');assert.equal(f.received.length,1);
   }finally{f.close();}

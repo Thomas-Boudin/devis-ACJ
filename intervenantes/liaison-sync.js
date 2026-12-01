@@ -108,13 +108,13 @@
     }
     if(!planningDate)planningDate=$('datePicker')?.value||'';
     const c={...capture(),token:selectedToken};const result=await call('planning',{employee_id:selectedEmployee,date:planningDate},false,c);
-    if(credential()!==selectedToken||employee()!==selectedEmployee||!opened)return;
+    if(credential()!==selectedToken||employee()!==selectedEmployee||$('liaisonService')?.value!==serviceId||!opened)return;
     const service=(result.services||[]).find(x=>String(x.id_service)===serviceId);if(!service)throw Error('LIAISON_SERVICE_FORBIDDEN');
     let phone=String(service.customer?.phone||'').replace(/[^+\d]/g,'');if(phone.startsWith('00'))phone='+'+phone.slice(2);if(/^0[67]\d{8}$/.test(phone))phone='+33'+phone.slice(1);if(/^33[67]\d{8}$/.test(phone))phone='+'+phone;
     if(!/^\+33[67]\d{8}$/.test(phone))throw Error('LIAISON_PHONE_INVALID');
     const separator=/iPad|iPhone|iPod/.test(navigator.userAgent)?'&':'?';
     status(`SMS préparé pour ${service.customer?.name||label||'la cliente'} : confirmez l’envoi dans Messages.`);
-    window.location.href=`sms:${phone}${separator}body=${encodeURIComponent(message)}`;
+    const draft=$('liaisonSmsDraft');draft.replaceChildren();const link=node('a','Ouvrir Messages',draft);link.href=`sms:${phone}${separator}body=${encodeURIComponent(message)}`;link.className='liaisonSend liaisonSmsLink';node('p','Vérifiez le texte et confirmez l’envoi dans Messages. Les réponses restent dans cette application.',draft).className='liaisonHint';
   }
   async function submit(event,quick=false){
     event.preventDefault();event.stopImmediatePropagation();if(sending||canManage===null)return;
@@ -138,7 +138,7 @@
     }}
     finally{sending=false;if(opened)updateAudience();}
   }
-  function close(){opened=false;sequence++;controller?.abort();clearInterval(timer);records=[];reply=null;canManage=null;selfId='';cursor=null;$('liaisonFeed')?.replaceChildren();if($('liaisonPanel'))$('liaisonPanel').hidden=true;if($('liaisonMessage'))$('liaisonMessage').value='';document.querySelectorAll('.liaisonSheetBackdrop').forEach(n=>n.remove());}
+  function close(){opened=false;sequence++;controller?.abort();clearInterval(timer);records=[];reply=null;canManage=null;selfId='';cursor=null;$('liaisonFeed')?.replaceChildren();$('liaisonSmsDraft')?.replaceChildren();if($('liaisonPanel'))$('liaisonPanel').hidden=true;if($('liaisonMessage'))$('liaisonMessage').value='';document.querySelectorAll('.liaisonSheetBackdrop').forEach(n=>n.remove());}
   async function open(){if(opened||!credential())return;opened=true;reply=null;await load();await flush();clearInterval(timer);timer=setInterval(()=>{if(opened&&!document.hidden)load();},30000);}
   function init(){
     const panel=$('liaisonPanel');if(!panel)return;
@@ -149,13 +149,14 @@
     const employeeLabel=node('label','Écrire à',admin),select=node('select',null,employeeLabel);select.id='liaisonEmployee';select.onchange=()=>{const source=$('employee');source.value=select.value;source.dispatchEvent(new Event('change',{bubbles:true}));reply=null;updateAudience();if(filter.value==='employee')load();};
     button('Actualiser les messages',toolbar,()=>{load();flush();});
     const delivery=node('p',null,panel);delivery.id='liaisonDeliveryStatus';delivery.setAttribute('role','status');panel.insertBefore(delivery,toolbar);
+    const smsDraft=node('div',null,panel);smsDraft.id='liaisonSmsDraft';panel.insertBefore(smsDraft,toolbar);
     try { const legacy=JSON.parse(localStorage.getItem('acj_intervenantes_liaison_v1')||'[]');if(Array.isArray(legacy)&&legacy.length){const notice=node('p','Des anciens brouillons sont conservés sur cet appareil. Ils n’ont pas été transmis.');notice.className='liaisonHint';panel.insertBefore(notice,toolbar);} } catch {}
     const cancel=button('Annuler la réponse',$('liaisonSend').parentElement,()=>{reply=null;cancel.hidden=true;updateAudience();});cancel.id='liaisonCancelReply';cancel.hidden=true;
     const more=button('Voir les messages précédents',$('liaisonFeed').parentElement,()=>load(true));more.id='liaisonMore';more.hidden=true;
     $('liaisonAudience').value='agency';$('liaisonAudience').onchange=updateAudience;
     const quickSub=panel.querySelector('[data-liaison-action="delay"] span');if(quickSub)quickSub.textContent='Informer l’agence et préparer un SMS cliente';
     panel.querySelector('.liaisonIntro p').textContent='Échangez avec l’agence au sujet de vos interventions. Les messages et les réponses sont disponibles sur les autres appareils.';
-    document.addEventListener('acj:liaison-context-changed',()=>{updateAudience();});
+    document.addEventListener('acj:liaison-context-changed',()=>{$('liaisonSmsDraft')?.replaceChildren();updateAudience();});
     document.addEventListener('click',event=>{
       const action=event.target.closest?.('[data-liaison-action]');if(action){quickType=action.dataset.liaisonAction;const who=owner(),eid=employee();queueMicrotask(()=>{const sheet=document.querySelector('.liaisonSheet');if(!sheet)return;sheet.dataset.syncOwner=who;sheet.dataset.syncEmployee=eid;const intro=sheet.querySelector('p');if(intro)intro.textContent='Le signalement est transmis à l’agence. Un SMS cliente doit être confirmé dans Messages.';const client=sheet.querySelector('[data-recipient="client"]');if(client){client.checked=false;client.parentElement.lastChild.textContent=' Préparer un SMS cliente';}const heading=sheet.querySelector('.liaisonRecipients strong');if(heading)heading.textContent='Destinataires :';const confirm=sheet.querySelector('.liaisonConfirm');if(confirm)confirm.textContent='Envoyer le signalement';});}
       if(event.target.closest?.('#liaisonSend'))submit(event);
