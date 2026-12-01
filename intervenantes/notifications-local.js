@@ -173,7 +173,7 @@
     const loaded = [...document.scripts].some((script) => /(?:^|\/)liaison-alerts\.js(?:$|\?)/.test(script.src));
     if (loaded) return;
     const script = document.createElement('script');
-    script.src = './liaison-alerts.js?v=20260909-1';
+    script.src = './liaison-alerts.js?v=20261201-received-1';
     script.dataset.acjLiaisonAlerts = '1';
     document.body.appendChild(script);
   }
@@ -197,7 +197,7 @@
   function init() {
     injectCss();
     registration().catch(() => {});
-    loadSmsModule();
+    if (!window.ACJ_LIAISON_SERVER) loadSmsModule();
     loadAlertsModule();
     bindEmployee();
     if (installCard()) return;
@@ -211,4 +211,3 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
   else init();
 })();
-

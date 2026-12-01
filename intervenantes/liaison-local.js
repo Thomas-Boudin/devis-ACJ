@@ -2,7 +2,7 @@
   const API = 'https://acj-ogust-proxy.vercel.app/api/intervenante-pilot';
   const TOKEN_KEY = 'acj_intervenantes_google_token';
   const STORAGE_KEY = 'acj_intervenantes_liaison_v1';
-  const PLANNING_KEY = 'acj_intervenantes_liaison_planning_v1';
+  const PLANNING_KEY = 'acj_intervenantes_liaison_planning_v2';
   const MAX_ITEMS = 50;
   const MAX_PLANNING_DAYS = 30;
   const CACHE_FRESH_MS = 10 * 60 * 1000;
@@ -10,9 +10,13 @@
   let planningContexts = [];
   let scopeContexts = [];
   let selectedServiceId = '';
+  let generalSelected = false;
   let scope = 'next';
   let searchTerm = '';
   let loadingPromise = null;
+  let scopeGeneration = 0;
+  function owner() { try { return String(JSON.parse(atob(authToken().split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).email || '').toLowerCase(); } catch { return ''; } }
+  const planningStorageKey = () => `${PLANNING_KEY}:${owner()}`;
 
   function esc(value) {
     return String(value ?? '').replace(/[&<>"']/g, (c) => ({
@@ -53,6 +57,9 @@
   }
 
   function loadItems() {
+    // Historical drafts have no authenticated owner. They must never be shown
+    // to another account or silently promoted to server messages.
+    if (window.ACJ_LIAISON_SERVER) return [];
     const value = readJson(STORAGE_KEY, []);
     return Array.isArray(value) ? value : [];
   }
@@ -131,16 +138,16 @@
   function savePlanningCache(date, contexts) {
     const key = cacheKey(date);
     if (!employeeId() || !date) return;
-    const raw = readJson(PLANNING_KEY, {});
+    const raw = readJson(planningStorageKey(), {});
     const all = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
     all[key] = { savedAt: nowIso(), contexts: (contexts || []).slice(0, 40) };
     const keys = Object.keys(all).sort((a, b) => String(all[b]?.savedAt || '').localeCompare(String(all[a]?.savedAt || '')));
     keys.slice(MAX_PLANNING_DAYS).forEach((oldKey) => delete all[oldKey]);
-    localStorage.setItem(PLANNING_KEY, JSON.stringify(all));
+    localStorage.setItem(planningStorageKey(), JSON.stringify(all));
   }
 
   function cacheEntry(date) {
-    const all = readJson(PLANNING_KEY, {});
+    const all = readJson(planningStorageKey(), {});
     const entry = all?.[cacheKey(date)];
     return {
       savedAt: String(entry?.savedAt || ''),
@@ -154,6 +161,8 @@
   }
 
   async function fetchPlanningDate(date) {
+    const selectedEmployee = employeeId(), selectedToken = authToken();
+    const current = () => employeeId() === selectedEmployee && authToken() === selectedToken;
     const cached = cacheEntry(date);
     const currentDateContexts = planningContexts.filter((item) => item.scheduledDate === date && item.employeeId === employeeId());
     if (currentDateContexts.length) return { contexts: currentDateContexts, source: 'current', failed: false };
@@ -172,12 +181,14 @@
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data?.error || `HTTP_${response.status}`);
+      if (!current()) return { contexts: [], source: 'cancelled', failed: true };
       const contexts = (Array.isArray(data?.services) ? data.services : [])
         .map((service) => serviceContext(service, date))
         .filter((item) => item.serviceId);
       savePlanningCache(date, contexts);
       return { contexts, source: 'ogust', failed: false };
     } catch {
+      if (!current()) return { contexts: [], source: 'cancelled', failed: true };
       return { contexts: cached.contexts, source: 'cache', failed: true };
     }
   }
@@ -259,8 +270,7 @@
 
   async function loadTodayScope() {
     const result = await fetchPlanningDate(todayIso());
-    scopeContexts = result.contexts;
-    return { failed: result.failed, daysLoaded: 1 };
+    return { contexts: result.contexts, failed: result.failed, daysLoaded: 1 };
   }
 
   async function loadNextScope() {
@@ -274,13 +284,11 @@
       gathered.push(...result.contexts);
       const next = upcomingFrom(gathered);
       if (next) {
-        scopeContexts = [next];
-        return { failed, daysLoaded };
+        return { contexts: [next], failed, daysLoaded };
       }
       await new Promise((resolve) => setTimeout(resolve, 90));
     }
-    scopeContexts = [];
-    return { failed, daysLoaded };
+    return { contexts: [], failed, daysLoaded };
   }
 
   async function loadWeekScope() {
@@ -294,8 +302,7 @@
       gathered.push(...result.contexts);
       await new Promise((resolve) => setTimeout(resolve, 90));
     }
-    scopeContexts = sortContexts(gathered);
-    return { failed, daysLoaded };
+    return { contexts: sortContexts(gathered), failed, daysLoaded };
   }
 
   function setLoadingState(text) {
@@ -304,19 +311,20 @@
   }
 
   async function switchScope(nextScope) {
+    const attempt = ++scopeGeneration, selectedEmployee = employeeId(), selectedToken = authToken();
     scope = ['next', 'today', 'week'].includes(nextScope) ? nextScope : 'next';
     document.querySelectorAll('[data-liaison-scope]').forEach((button) => {
       button.classList.toggle('active', button.dataset.liaisonScope === scope);
     });
     setLoadingState(scope === 'week' ? 'Chargement de la semaine…' : 'Chargement…');
 
-    if (loadingPromise) await loadingPromise.catch(() => {});
     loadingPromise = (async () => {
       let info;
       if (scope === 'today') info = await loadTodayScope();
       else if (scope === 'week') info = await loadWeekScope();
       else info = await loadNextScope();
-
+      if (attempt !== scopeGeneration || employeeId() !== selectedEmployee || authToken() !== selectedToken) return;
+      scopeContexts = info.contexts;
       const count = scopeContexts.length;
       const suffix = info.failed ? ' · certaines données viennent du cache' : '';
       if (scope === 'next') setLoadingState(count ? `Prochaine intervention trouvée${suffix}` : `Aucune intervention à venir sur 7 jours${suffix}`);
@@ -411,7 +419,7 @@
     const meta = document.getElementById('liaisonContextMeta');
     const contexts = filteredContexts();
     if (selectedServiceId && !contexts.some((item) => item.serviceId === selectedServiceId)) selectedServiceId = '';
-    if (!selectedServiceId && contexts[0]) selectedServiceId = contexts[0].serviceId;
+    if (!selectedServiceId && contexts[0] && !generalSelected) selectedServiceId = contexts[0].serviceId;
 
     if (select) {
       select.innerHTML = contextOptions(selectedServiceId);
@@ -424,6 +432,7 @@
         ? `${context.productLabel} · ${context.clientName} · ${dateLabel(context.scheduledDate)} · ${[context.startTime, context.endTime].filter(Boolean).join(' – ')}`
         : 'Aucune prestation liée. Le message sera enregistré comme communication générale.';
     }
+    document.dispatchEvent(new CustomEvent('acj:liaison-context-changed'));
   }
 
   function openSheet(type) {
@@ -495,6 +504,7 @@
     });
     panel.querySelector('#liaisonService')?.addEventListener('change', (event) => {
       selectedServiceId = String(event.target.value || '');
+      generalSelected = !selectedServiceId;
       refreshContextUi();
     });
     panel.querySelectorAll('[data-liaison-action]').forEach((button) => button.addEventListener('click', () => openSheet(button.dataset.liaisonAction)));
@@ -519,6 +529,10 @@
     const title = document.querySelector('.top h1');
     const navItems = [...document.querySelectorAll('.bottomNav .navItem')];
     const liaison = mode === 'liaison';
+    if (liaison) {
+      document.getElementById('app').dataset.acjView = 'liaison';
+      document.dispatchEvent(new CustomEvent('acj:view-changed', {detail:{view:'liaison'}}));
+    } else if (document.getElementById('app').dataset.acjView === 'liaison') delete document.getElementById('app').dataset.acjView;
     pageParts.forEach((el) => { el.hidden = liaison; });
     panel.hidden = !liaison;
     if (title) title.textContent = liaison ? 'Liaison' : 'Ma journée';
@@ -548,11 +562,18 @@
     navItems[0].addEventListener('click', () => setMode('today-page'));
     buildPanel();
     installRenderHook();
+    document.addEventListener('acj:session-changed', () => {
+      scopeGeneration++; planningContexts = []; scopeContexts = []; selectedServiceId = ''; generalSelected = false;
+      document.getElementById('liaisonPanel')?.setAttribute('hidden','');
+      document.querySelectorAll('.liaisonSheetBackdrop').forEach(node => node.remove());
+      document.getElementById('liaisonFeed')?.replaceChildren();
+    });
 
     document.getElementById('employee')?.addEventListener('change', () => {
       planningContexts = [];
       scopeContexts = [];
       selectedServiceId = '';
+      generalSelected = false;
       if (!document.getElementById('liaisonPanel')?.hidden) switchScope(scope);
     });
   }

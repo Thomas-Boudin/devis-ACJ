@@ -1,4 +1,4 @@
-const CACHE='acj-intervenantes-pwa-v8';
+const CACHE='acj-intervenantes-pwa-v9';
 const CACHE_PREFIX='acj-intervenantes-pwa-';
 const ASSETS=[
   './index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png','./pwa.js',
@@ -7,7 +7,7 @@ const ASSETS=[
   './pointage-local.js','./telegestion-connection.js','./payslips.js','./planning-month.js','./planning-self-month.js',
   './planning-visual.js','./planning-dnd.js','./planning-cancel.js','./planning-replacement.js',
   './planning-swipe.js','./liaison-local.js','./liaison-loader-v2.js','./liaison-fallback.js',
-  './liaison-sms.js','./liaison-alerts.js','./notifications-local.js'
+  './liaison-sms.js','./liaison-alerts.js','./liaison-sync.js','./notifications-local.js'
 ];
 const scope=new URL(self.registration.scope);
 const publicPaths=new Set(ASSETS.map(path=>new URL(path,scope).pathname));
@@ -78,4 +78,3 @@ self.addEventListener('notificationclick', (event) => {
     if (clients.openWindow) await clients.openWindow(target);
   })());
 });
-
