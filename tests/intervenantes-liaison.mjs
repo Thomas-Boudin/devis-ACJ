@@ -58,11 +58,11 @@ async function fixture({admin=false,initial=[],delayPlanning=false}={}){
   }finally{f.close();}
 }
 {
-  const f=await fixture({admin:true,initial:[saved]});try{
+  const f=await fixture({admin:true,initial:[{...saved,employee_id:'22',employee_label:'Other Fixture',service_id:'102'}]});try{
     await f.open();assert.match(f.feed(),/Message privé/);assert.equal(f.w.document.getElementById('injected'),null,'Message HTML is rendered as text');
     assert.equal(f.w.document.getElementById('liaisonAdminControls').hidden,false);assert.equal(f.w.document.querySelector('.liaisonQuick').hidden,true);
-    [...f.w.document.querySelectorAll('#liaisonFeed button')].find(b=>b.textContent==='Répondre').click();f.w.document.getElementById('liaisonMessage').value='Réponse fixture';f.w.document.getElementById('liaisonSend').click();await pause();
-    const post=f.calls.find(c=>c.action==='liaison_create');assert.equal(post.body.employee_id,'11');assert.deepEqual(post.body.reply_to,{id:saved.id,month:'2026-12'});assert.match(f.feed(),/Message de l’agence/);
+    [...f.w.document.querySelectorAll('#liaisonFeed button')].find(b=>b.textContent==='Répondre').click();assert.match(f.w.document.getElementById('liaisonSend').textContent,/Other Fixture/,'The named reply recipient can differ from the employee selected for planning');f.w.document.getElementById('liaisonMessage').value='Réponse fixture';f.w.document.getElementById('liaisonSend').click();await pause();
+    const post=f.calls.find(c=>c.action==='liaison_create');assert.equal(post.body.employee_id,'22');assert.deepEqual(post.body.reply_to,{id:saved.id,month:'2026-12'});assert.match(f.feed(),/Message de l’agence/);
   }finally{f.close();}
 }
 {

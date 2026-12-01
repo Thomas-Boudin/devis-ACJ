@@ -29,8 +29,9 @@
     for(const value of ['client','all']){const option=select.querySelector(`option[value="${value}"]`);if(option){option.disabled=!hasService||!!reply;option.textContent=value==='client'?'Cliente · préparer un SMS':canManage?'Intervenante + SMS cliente':'Agence + SMS cliente';}}
     const agency=select.querySelector('option[value="agency"]');if(agency)agency.textContent=canManage?'Intervenante sélectionnée':'Agence ACJ';
     if(!hasService||reply)select.value='agency';
-    const send=$('liaisonSend');send.textContent=select.value==='client'?'Préparer le SMS':canManage?'Envoyer à l’intervenante':'Envoyer à l’agence';send.disabled=sending||canManage===null||!composeTarget();
-    const hint=$('liaisonPanel')?.querySelector('.liaisonHint');if(hint)hint.textContent=reply?`Réponse à ${reply.employee_label}.`:'La réception est confirmée après enregistrement sur le serveur ACJ. Les réponses apparaissent ici.';
+    const targetName=reply?.employee_label||$('employee')?.selectedOptions?.[0]?.textContent?.trim()||'l’intervenante';
+    const send=$('liaisonSend');send.textContent=select.value==='client'?'Préparer le SMS':canManage?`Envoyer à ${targetName}`:'Envoyer à l’agence';send.disabled=sending||canManage===null||!composeTarget();
+    const hint=$('liaisonPanel')?.querySelector('.liaisonHint');if(hint)hint.textContent=reply?`Réponse à ${reply.employee_label}.`:canManage?`Destinataire : ${targetName}. La réception est confirmée après enregistrement sur le serveur ACJ.`:'La réception est confirmée après enregistrement sur le serveur ACJ. Les réponses apparaissent ici.';
     const quick=$('liaisonPanel')?.querySelector('.liaisonQuick');if(quick)quick.hidden=canManage===true;
     if($('liaisonAdminControls'))$('liaisonAdminControls').hidden=canManage!==true;
   }
@@ -114,7 +115,7 @@
     if(!/^\+33[67]\d{8}$/.test(phone))throw Error('LIAISON_PHONE_INVALID');
     const separator=/iPad|iPhone|iPod/.test(navigator.userAgent)?'&':'?';
     status(`SMS préparé pour ${service.customer?.name||label||'la cliente'} : confirmez l’envoi dans Messages.`);
-    const draft=$('liaisonSmsDraft');draft.replaceChildren();const link=node('a','Ouvrir Messages',draft);link.href=`sms:${phone}${separator}body=${encodeURIComponent(message)}`;link.className='liaisonSend liaisonSmsLink';node('p','Vérifiez le texte et confirmez l’envoi dans Messages. Les réponses restent dans cette application.',draft).className='liaisonHint';
+    const draft=$('liaisonSmsDraft');draft.replaceChildren();const link=node('a','Ouvrir Messages',draft);link.href=`sms:${phone}${separator}body=${encodeURIComponent(message)}`;link.className='liaisonSend liaisonSmsLink';link.style.cssText='display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 16px;text-decoration:none';node('p','Vérifiez le texte et confirmez l’envoi dans Messages. Les réponses restent dans cette application.',draft).className='liaisonHint';
   }
   async function submit(event,quick=false){
     event.preventDefault();event.stopImmediatePropagation();if(sending||canManage===null)return;
