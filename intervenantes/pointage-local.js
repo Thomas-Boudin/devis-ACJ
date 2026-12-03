@@ -2,7 +2,7 @@
   const API='https://acj-ogust-proxy.vercel.app/api/intervenante-pilot',TOKEN='acj_intervenantes_google_token';
   // Never import the old local test queue as actual worked hours.
   const DB='acj_intervenantes_pointage_v2',states=new Map(),syncAttempts=new Set(),syncing=new Set();
-  let dbPromise,rows=[],cards=[],currentOwner='',busy=false,flushing=false,remoteActive=null,absences=[],generation=0;
+  let dbPromise,rows=[],cards=[],currentOwner='',busy=false,flushing=false,remoteActive=null,absences=[],availabilityWarnings=[],generation=0;
   const $=id=>document?.getElementById(id),token=()=>sessionStorage.getItem(TOKEN)||localStorage.getItem(TOKEN)||'';
   function owner(){try{return String(JSON.parse(atob(token().split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).email||'').toLowerCase();}catch{return '';}}
   const employee=()=>String($('employee')?.value||''),date=()=>String($('datePicker')?.value||''),key=id=>`${owner()}:${id}`;
@@ -21,6 +21,7 @@
   const messages={
     POINTAGE_LOCAL_STORAGE_UNAVAILABLE:'Le stockage du téléphone est indisponible. Le pointage ne peut pas être conservé.',
     POINTAGE_EMPLOYEE_ABSENT:'Absence déclarée dans Ogust. Cette prestation doit être remplacée.',
+    POINTAGE_AVAILABILITY_REVIEW_REQUIRED:'Une indisponibilité de planning doit être vérifiée par l’agence. Les pointages et les photos sont conservés.',
     POINTAGE_OTHER_ACTIVE:'Une autre prestation est déjà en cours. Terminez-la avant de démarrer celle-ci.',
     POINTAGE_SERVICE_CLOSED:'Cette prestation est déjà réalisée, annulée, facturée ou passée en paie.',
     POINTAGE_SERVICE_CHANGED:'Le planning a changé dans Ogust. Les pointages sont conservés ; le gestionnaire doit vérifier la prestation.',
@@ -90,6 +91,7 @@
   async function viewPhoto(state,phase){const d=dialog(phase==='start'?'Photo de début':'Photo de fin'),status=p(d,'Chargement de la photo…');d.appendChild(button('Fermer','cancel',()=>d.close()));try{const blob=await call('pointage_photo',{service_id:state.service_id,employee_id:state.employee_id,date:state.scheduled_date,type:phase},false,true);const img=document.createElement('img'),url=URL.createObjectURL(blob);img.src=url;img.alt=phase==='start'?'Photo de début':'Photo de fin';d.insertBefore(img,status);status.remove();d.addEventListener('close',()=>URL.revokeObjectURL(url),{once:true});}catch{setText(status,'La photo sera consultable après son envoi.');}}
   async function validate(state){const d=dialog('Valider les heures réelles');p(d,`Prévu : ${state.scheduled_start?.slice(8,10)||'—'}:${state.scheduled_start?.slice(10,12)||'—'} → ${state.scheduled_end?.slice(8,10)||'—'}:${state.scheduled_end?.slice(10,12)||'—'}`);p(d,`Réalisé : ${time(state.started_at)} → ${time(state.ended_at)} · ${state.duration_minutes} min`);p(d,'La validation remplace les horaires de cette prestation dans Ogust, ajuste la quantité en heures et la marque « Réalisée ». Les pointages et le planning d’origine restent conservés.');const error=p(d,'','error'),footer=document.createElement('footer');const cancel=button('Annuler','cancel',()=>d.close()),confirm=button('Valider dans Ogust','confirm',async()=>{confirm.disabled=true;cancel.disabled=true;try{const result=await call('pointage_validate',{service_id:state.service_id,employee_id:state.employee_id,scheduled_date:state.scheduled_date,confirm:true},true);await save({...state,...result.state,key:key(state.service_id),owner:owner()});paintAll();d.close();if(typeof window.loadPlanning==='function')window.loadPlanning();}catch(e){setText(error,message(e));confirm.disabled=false;cancel.disabled=false;}});footer.append(cancel,confirm);d.appendChild(footer);}
   const absent=s=>absences.some(a=>String(a.start_date)<String(s.end_date||'')&&String(a.end_date)>String(s.start_date||''));
+  const availabilityWarning=s=>availabilityWarnings.some(a=>String(a.start_date)<String(s.end_date||'')&&String(a.end_date)>String(s.start_date||''));
   const otherActive=sid=>[...states.values()].some(s=>s.employee_id===employee()&&s.service_id!==sid&&s.status==='active')||(remoteActive?.service_id&&remoteActive.service_id!==sid);
   async function syncExisting(state,manual=false){
     const selectedOwner=owner();if(!state||state.owner!==selectedOwner||state.employee_id!==employee()||state.scheduled_date!==date()||state.pending||navigator.onLine===false)return;
@@ -126,12 +128,12 @@
   }
   function paint(card,service){
     const sid=String(service.id_service||''),b=card.querySelector('.pointage');if(!b||!sid)return;
-    const state=states.get(sid),away=absent(service),closed=!!service.status&&service.status!=='A';b.dataset.state=state?.status==='completed'?'done':state?.status==='active'?'active':'ready';
+    const state=states.get(sid),away=absent(service),availability=availabilityWarning(service),closed=!!service.status&&service.status!=='A';b.dataset.state=state?.status==='completed'?'done':state?.status==='active'?'active':'ready';
     b.disabled=busy||!currentOwner||state?.blocked||state?.status==='completed'||(!state&&(away||closed||date()!==today()||otherActive(sid)));
     setText(b,state?.blocked?'POINTAGE À VÉRIFIER':state?.status==='active'?`TERMINER · ${elapsed(state.started_at)}`:state?.status==='completed'?`TERMINÉE · ${time(state.ended_at)}`:away?'ABSENCE DÉCLARÉE':closed?'PRESTATION CLÔTURÉE':date()!==today()?'POINTAGE LE JOUR PRÉVU':'DÉMARRER');b.onclick=()=>capture(service);
     let meta=card.querySelector('.pointageMeta');if(!meta){meta=document.createElement('div');meta.className='pointageMeta';card.appendChild(meta);}
-    const text=state?description(state):away?'Absente · prestation à remplacer dans le planning.':'';
-    let desc=meta.querySelector('.pointageDescription');if(!desc){desc=document.createElement('div');desc.className='pointageDescription';meta.appendChild(desc);}setText(desc,text);meta.hidden=!text;meta.classList.toggle('pending',away||!!state?.pending||!!state?.error);
+    const text=state?description(state):away?'Absente · prestation à remplacer dans le planning.':availability?'Indisponibilité de planning à vérifier par l’agence. Le pointage reste possible.':'';
+    let desc=meta.querySelector('.pointageDescription');if(!desc){desc=document.createElement('div');desc.className='pointageDescription';meta.appendChild(desc);}setText(desc,text);meta.hidden=!text;meta.classList.toggle('pending',away||availability||!!state?.pending||!!state?.error);
     let tools=meta.querySelector('.pointageTools');if(!tools){tools=document.createElement('div');tools.className='pointageTools';meta.appendChild(tools);}
     paintTools(tools,sid,state);
   }
@@ -160,13 +162,13 @@
   async function refresh(){
     const attempt=++generation,selectedOwner=owner(),eid=employee(),selectedDate=date();if(!selectedOwner||!eid||!selectedDate)return;
     try{currentOwner=selectedOwner;const cached=await all('states');if(attempt!==generation)return;states.clear();cached.filter(s=>s.owner===selectedOwner).forEach(s=>states.set(s.service_id,s));paintAll();
-      const data=await call('pointage_day',{employee_id:eid,date:selectedDate});if(attempt!==generation||owner()!==selectedOwner||employee()!==eid||date()!==selectedDate)return;remoteActive=data.active||null;absences=data.absences||[];
+      const data=await call('pointage_day',{employee_id:eid,date:selectedDate});if(attempt!==generation||owner()!==selectedOwner||employee()!==eid||date()!==selectedDate)return;remoteActive=data.active||null;absences=data.absences||[];availabilityWarnings=data.availability_warnings||[];
       for(const state of data.pointages||[]){const local=states.get(state.service_id),differentStart=local?.blocked&&state.start_event_id!==local.start_event_id;if(local?.pending&&!differentStart)continue;await save({...local,...state,key:`${selectedOwner}:${state.service_id}`,owner:selectedOwner,pending:false,blocked:false,error:nativeReceipt(state)?null:local?.error||null});}
       banner('Début et fin : tolérance de ±10 min après confirmation dans Télégestion. Les écarts restent à contrôler par l’agence. L’état est indiqué sous chaque prestation.');paintAll();flush();
       for(const state of data.pointages||[]){if(attempt!==generation||owner()!==selectedOwner||employee()!==eid||date()!==selectedDate)break;const current=states.get(state.service_id);if(current&&!current.pending&&needsSync(current))await syncExisting(current);}
     }catch(e){if(attempt===generation){banner(message(e));if(e.message==='POINTAGE_LOCAL_STORAGE_UNAVAILABLE')currentOwner='';paintAll();}}
   }
-  function decorate(value){rows=Array.isArray(value)?value:[];cards=[...document.querySelectorAll('#list .card')];remoteActive=null;absences=[];paintAll();refresh();}
+  function decorate(value){rows=Array.isArray(value)?value:[];cards=[...document.querySelectorAll('#list .card')];remoteActive=null;absences=[];availabilityWarnings=[];paintAll();refresh();}
   function hook(){const original=window.render;if(typeof original!=='function'||original.__acjPointageWrapped)return false;const wrapped=function(value){const result=original.apply(this,arguments);decorate(value);return result;};wrapped.__acjPointageWrapped=true;window.render=wrapped;return true;}
   function deepLink(){const q=new URLSearchParams(location.search),eid=q.get('employee_id'),selectedDate=q.get('date');if(!q.has('pointage')||!eid||!/^\d{4}-\d{2}-\d{2}$/.test(selectedDate||''))return;let n=0;const t=setInterval(()=>{const select=$('employee');if(owner()&&select&&[...select.options].some(o=>o.value===eid)&&!$('app')?.hidden){select.value=eid;if(typeof window.setDate==='function')window.setDate(selectedDate);else select.dispatchEvent(new Event('change'));clearInterval(t);}else if(++n>600)clearInterval(t);},500);}
   css();if(!hook()){let n=0;const t=setInterval(()=>{if(hook()||++n>40)clearInterval(t);},100);}
