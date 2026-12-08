@@ -7,7 +7,9 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-const key = 'acj_intervenantes_google_token', invitation = 'A'.repeat(43), goodPassword = 'Une phrase personnelle de test';
+const lens = process.env.ACJ_TEST_COMPANY === 'lens';
+const appPath = lens ? 'intervenantes/lens' : 'intervenantes';
+const key = lens ? 'acj_lens_intervenantes_google_token' : 'acj_intervenantes_google_token', invitation = 'A'.repeat(43), goodPassword = 'Une phrase personnelle de test';
 async function exercise(scenario) {
   const deps = process.env.ACJ_DOM_TEST_DEPS || path.resolve(root, '../dom-test/node_modules');
   const require = createRequire(path.join(deps, 'password-test.cjs'));
@@ -23,10 +25,11 @@ async function exercise(scenario) {
     }
   }
   const vc = new VirtualConsole(); vc.on('jsdomError', error => errors.push(error.message));
-  const dom = new JSDOM(fs.readFileSync(path.join(root, 'intervenantes/index.html'), 'utf8'), {
-    url: 'https://thomas-boudin.github.io/devis-ACJ/intervenantes/' + (['activation', 'expired'].includes(scenario) ? '#activation=' + invitation : ''),
+  const dom = new JSDOM(fs.readFileSync(path.join(root, appPath, 'index.html'), 'utf8'), {
+    url: 'https://thomas-boudin.github.io/devis-ACJ/' + appPath + '/' + (['activation', 'expired'].includes(scenario) ? '#activation=' + invitation : ''),
     resources: new LocalScripts(), runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w) {
+      if (lens) w.localStorage.setItem('acj_intervenantes_google_token', 'other-company-session-must-remain-untouched');
       Object.assign(w, { Response, Request, Headers, AbortController, AbortSignal, structuredClone, indexedDB: new IDBFactory() });
       w.scrollTo = () => {}; w.HTMLElement.prototype.scrollIntoView = () => {};
       w.HTMLDialogElement.prototype.showModal = function () { this.open = true; }; w.HTMLDialogElement.prototype.close = function () { this.open = false; };
@@ -38,6 +41,7 @@ async function exercise(scenario) {
         const authorization = new Headers(init.headers).get('Authorization') || '', body = init.body ? JSON.parse(init.body) : null;
         calls.push({ action, method, authorization, body });
         assert.equal(url.origin, 'https://acj-ogust-proxy.vercel.app');
+        assert.equal(url.pathname, lens ? '/api/intervenante-lens' : '/api/intervenante-pilot', 'Every account and planning call stays in its company API');
         assert.equal(url.searchParams.has('password'), false); assert.equal(url.searchParams.has('token'), false);
         let data = { ok: true }, status = 200;
         if (action === 'password_status') { assert.equal(method, 'GET'); assert.equal(authorization, ''); data.available = true; data.email_available = true; }
@@ -65,7 +69,7 @@ async function exercise(scenario) {
           assert.equal(authorization, 'Bearer ' + activeToken);
           if (action === 'password_invite') {
             assert.equal(method, 'POST'); assert.equal(actor, 'admin'); assert.equal(body.employee_id, '11'); assert.equal(body.confirm, true);
-            data = { ok: true, activation_url: 'https://thomas-boudin.github.io/devis-ACJ/intervenantes/?v=20261014-5#activation=' + invitation, employee: { label: 'Intervenante A', email: 'employee@fixture.test' }, email_sent: scenario !== 'manager-email-failure', email_status: scenario === 'manager-email-failure' ? 'unconfirmed' : 'accepted' };
+            data = { ok: true, activation_url: 'https://thomas-boudin.github.io/devis-ACJ/' + appPath + '/?v=20261014-5#activation=' + invitation, employee: { label: 'Intervenante A', email: 'employee@fixture.test' }, email_sent: scenario !== 'manager-email-failure', email_status: scenario === 'manager-email-failure' ? 'unconfirmed' : 'accepted' };
           } else {
             assert.equal(method, 'GET', 'Authentication and planning never create business writes');
             if (action === 'role') data = { ok: true, role: actor, email: actor + '@fixture.test' };
@@ -146,8 +150,9 @@ async function exercise(scenario) {
       assert.ok(!calls.some(c => c.action === 'push_subscribe'), 'A login never activates notifications on its own');
     }
     assert.deepEqual(errors, [], 'Production modules finish without browser errors');
+    if (lens) assert.equal(w.localStorage.getItem('acj_intervenantes_google_token'), 'other-company-session-must-remain-untouched');
     return { scenario, calls: calls.length };
-  } finally { w.close(); }
+  } finally { await pause(80); w.close(); }
 }
 if (isMainThread) {
   for (const scenario of ['password', 'activation', 'stale', 'manager', 'manager-email-failure', 'expired']) {
@@ -160,4 +165,5 @@ if (isMainThread) {
     console.log('Intervenantes password UI OK: ' + result.scenario + ' (' + result.calls + ' mocked calls)');
   }
 } else exercise(workerData).then(result => parentPort.postMessage(result), error => parentPort.postMessage({ error: error.stack || error.message }));
+
 
