@@ -1,0 +1,24 @@
+name: Intervenantes Lens isolation
+on:
+  pull_request:
+    paths: ['intervenantes/**', 'scripts/build-intervenantes-lens.mjs', 'tests/intervenantes-password.mjs', '.github/workflows/intervenantes-lens.yml']
+  push:
+    branches: [main]
+    paths: ['intervenantes/**', 'scripts/build-intervenantes-lens.mjs', 'tests/intervenantes-password.mjs', '.github/workflows/intervenantes-lens.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: node scripts/build-intervenantes-lens.mjs
+      - run: git diff --exit-code -- intervenantes/lens
+      - run: npm install --prefix "$RUNNER_TEMP/lens-dom-deps" --ignore-scripts --no-package-lock jsdom@26.1.0 fake-indexeddb@6.0.1
+      - run: node tests/intervenantes-password.mjs
+        env:
+          ACJ_DOM_TEST_DEPS: ${{ runner.temp }}/lens-dom-deps/node_modules
+      - run: node tests/intervenantes-password.mjs
+        env:
+          ACJ_DOM_TEST_DEPS: ${{ runner.temp }}/lens-dom-deps/node_modules
+          ACJ_TEST_COMPANY: lens
