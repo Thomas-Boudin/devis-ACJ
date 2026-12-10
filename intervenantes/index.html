@@ -52,6 +52,14 @@
 <section class="datebar"><button id="prev" aria-label="Jour précédent">‹</button><button id="dateButton" class="dateMain"><strong id="dateTitle"></strong><span id="dateSub"></span></button><button id="next" aria-label="Jour suivant">›</button><input id="datePicker" type="date"></section>
 <div class="dayStrip"><div><div class="dayTitle" id="dayHeading">Aujourd'hui</div><div class="dayMeta" id="dayMeta">Choisissez une intervenante</div></div><div class="sync"><span class="syncDot"></span>Ogust</div></div>
 <section class="summary"><div class="summaryMain"><strong id="count">—</strong></div><div class="summarySub"><span id="hours">—</span> prévues</div></section>
+<details id="replacementOffers" class="pilot" hidden>
+<summary>Remplacements à pourvoir</summary>
+<div>
+<button id="replacementOffersRefresh" type="button" class="navItem">Actualiser</button>
+<p id="replacementOffersMessage" role="status" aria-live="polite"></p>
+<ul id="replacementOffersList"></ul>
+</div>
+</details>
 <section id="list" class="list"><div class="empty">Choisissez une intervenante ménage pour afficher sa journée.</div></section>
 <nav class="bottomNav" aria-label="Navigation"><button class="navItem active">Aujourd'hui</button><button class="navItem" disabled>Planning</button><button class="navItem">Liaison</button><button class="navItem" disabled>Paie</button><button class="navItem" id="requestsNav">Demandes</button></nav>
 </div>
@@ -143,6 +151,7 @@ function restoreSession(){
 $('employee').addEventListener('change',loadPlanning);$('prev').onclick=()=>setDate(plus(date,-1));$('next').onclick=()=>setDate(plus(date,1));$('dateButton').onclick=()=>typeof $('datePicker').showPicker==='function'?$('datePicker').showPicker():$('datePicker').click();$('datePicker').onchange=()=>$('datePicker').value&&setDate($('datePicker').value);$('logout').onclick=()=>{sessionGeneration++;clearSession();$('app').hidden=true;$('login').hidden=false;$('loginStatus').textContent='';window.google?.accounts?.id?.disableAutoSelect?.()};setDate(date);restoreSession();
 </script>
 <script src="./company-switch.js?v=20261210-company-1"></script>
+<script src="./replacement-offers.js?v=1"></script>
 <script src="./role-guard.js?v=20261210-company-1"></script>
 <script src="./planning-month.js?v=20261130-clients-1"></script>
 <script src="./pointage-local.js?v=20261203-availability-1"></script>
