@@ -8,6 +8,7 @@
     booked: 'Confirmé dans le planning',
   };
   let busy = false;
+  let isAdmin = false;
   let generation = 0;
 
   async function request(action, session, offerId) {
@@ -35,7 +36,12 @@
     const details = document.createElement('p');
     details.textContent = [offer.customer, offer.sector, offer.service, `${dateLabel}, ${start}–${end} (${dur(duration)})`].filter(Boolean).join(' · ');
     item.append(details);
-    if (offer.status === 'open' || offer.status === 'booked') {
+    if (isAdmin) {
+      const status = document.createElement('small');
+      const label = { open: 'À pourvoir', taking: 'Attribution en cours', review: 'À vérifier dans Ogust', booked: 'Attribué' }[offer.status];
+      status.textContent = [label, offer.assignee].filter(Boolean).join(' · ');
+      item.append(status);
+    } else if (offer.status === 'open' || offer.status === 'booked') {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = offer.status === 'open' ? 'Prendre le remplacement' : 'Voir dans mon planning';
@@ -57,8 +63,12 @@
     try {
       const { offers } = await request('replacement_offers', session);
       if (version !== generation || session !== token()) return;
+      const order = { open: 0, taking: 1, review: 1, booked: 2 };
+      if (isAdmin) offers.sort((a, b) => order[a.status] - order[b.status]
+        || (a.status === 'booked' && b.status === 'booked'
+          ? b.startsAt.localeCompare(a.startsAt) : a.startsAt.localeCompare(b.startsAt)));
       list.replaceChildren(...offers.map(record));
-      if (!offers.length && !message.textContent) message.textContent = 'Aucun remplacement disponible.';
+      if (!offers.length && !message.textContent) message.textContent = isAdmin ? 'Aucun remplacement à afficher.' : 'Aucun remplacement disponible.';
     } catch (error) {
       if (version === generation && session === token()) {
         list.replaceChildren();
@@ -70,7 +80,7 @@
   }
 
   async function claim(offer) {
-    if (busy) return;
+    if (busy || isAdmin) return;
     const session = token();
     if (!session) return;
     busy = true;
@@ -103,13 +113,16 @@
   };
   document.addEventListener('acj:session-changed', () => {
     generation += 1;
+    isAdmin = false;
     panel.hidden = true;
     panel.open = false;
     list.replaceChildren();
     message.textContent = '';
   });
   document.addEventListener('acj:role-changed', event => {
-    panel.hidden = event.detail.role !== 'intervenante' || !token();
+    isAdmin = event.detail.role === 'admin';
+    panel.querySelector('summary').textContent = isAdmin ? 'Suivi des remplacements' : 'Remplacements à pourvoir';
+    panel.hidden = !['admin', 'intervenante'].includes(event.detail.role) || !token();
     if (!panel.hidden && panel.open) void refresh();
   });
 })();
