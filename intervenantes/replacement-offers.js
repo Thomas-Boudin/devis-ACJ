@@ -38,7 +38,6 @@
     if (offer.status === 'open' || offer.status === 'booked') {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'navItem';
       button.textContent = offer.status === 'open' ? 'Prendre le remplacement' : 'Voir dans mon planning';
       button.onclick = offer.status === 'open' ? () => claim(offer) : () => setDate(day);
       item.append(button);
