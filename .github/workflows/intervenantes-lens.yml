@@ -1,10 +1,10 @@
 name: Intervenantes Lens isolation
 on:
   pull_request:
-    paths: ['intervenantes/**', 'scripts/build-intervenantes-lens.mjs', 'tests/intervenantes-password.mjs', '.github/workflows/intervenantes-lens.yml']
+    paths: ['intervenantes/**', 'scripts/build-intervenantes-lens.mjs', 'tests/intervenantes-password.mjs', 'tests/intervenantes-company-switch.mjs', '.github/workflows/intervenantes-lens.yml']
   push:
     branches: [main]
-    paths: ['intervenantes/**', 'scripts/build-intervenantes-lens.mjs', 'tests/intervenantes-password.mjs', '.github/workflows/intervenantes-lens.yml']
+    paths: ['intervenantes/**', 'scripts/build-intervenantes-lens.mjs', 'tests/intervenantes-password.mjs', 'tests/intervenantes-company-switch.mjs', '.github/workflows/intervenantes-lens.yml']
 permissions:
   contents: read
 jobs:
@@ -22,3 +22,6 @@ jobs:
         env:
           ACJ_DOM_TEST_DEPS: ${{ runner.temp }}/lens-dom-deps/node_modules
           ACJ_TEST_COMPANY: lens
+      - run: node tests/intervenantes-company-switch.mjs
+        env:
+          ACJ_DOM_TEST_DEPS: ${{ runner.temp }}/lens-dom-deps/node_modules

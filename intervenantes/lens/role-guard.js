@@ -57,12 +57,12 @@
     const badge = document.querySelector('.pilotBadge');
     if (badge && badge.textContent !== 'Mode admin') badge.textContent = 'Mode admin';
   }
-  function apply(nextRole) {
+  function apply(nextRole, access = {}) {
     role = nextRole === 'admin' ? 'admin' : 'intervenante';
     window.ACJ_INTERVENANTES_ROLE = role;
     localStorage.setItem(ROLE_KEY, role);
     document.documentElement.dataset.acjIntervenantesRole = role;
-    document.dispatchEvent(new CustomEvent('acj:role-changed', { detail: { role } }));
+    document.dispatchEvent(new CustomEvent('acj:role-changed', { detail: { role, company: access.company, companies: access.companies || [] } }));
     if (role === 'admin') showAdminUi();
     else hideAdminUi();
 
@@ -86,7 +86,7 @@
       const data = await response.json().catch(() => ({}));
       if (token() !== currentToken) return;
       if (!response.ok) throw new Error(data?.error || `HTTP_${response.status}`);
-      apply(data?.role);
+      apply(data?.role, data);
       confirmedToken = currentToken;
     } catch {
       if (token() === currentToken) apply('intervenante');

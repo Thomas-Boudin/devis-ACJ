@@ -39,6 +39,8 @@ for (const file of await fs.readdir(source, { withFileTypes: true })) {
     manifest.name = 'ACJ Intervenantes Lens';
     manifest.short_name = 'ACJ Lens';
     manifest.description = 'Votre planning, vos clients et vos pointages ACJ Lens.';
+    // Both company routes remain inside an installed Lens administrator app.
+    manifest.scope = '../';
     text = JSON.stringify(manifest, null, 2) + '\n';
   }
   await fs.writeFile(path.join(target, file.name), text);
