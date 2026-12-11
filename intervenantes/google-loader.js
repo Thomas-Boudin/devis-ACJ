@@ -3,6 +3,7 @@
   const CLIENT_ID = '93181159242-i64qf82vtrij5c4b7l5q18ctjj48l3so.apps.googleusercontent.com';
   const MAX_WAIT_MS = 4500;
   const SIGN_IN_WAIT_MS = 25000;
+  const POPUP_WAIT_MS = 10 * 60 * 1000;
   let initialized = false;
   let rendered = false;
   let signInTimer;
@@ -34,8 +35,8 @@
       const generation = window.beginSessionLogin();
       const popup = window.open(LOGIN_ORIGIN + '/connexion-intervenantes.html#state=' + state, '_blank', 'popup,width=480,height=700');
       if (!popup) return status('Autorisez la fenêtre de connexion, puis appuyez de nouveau sur Continuer avec Google.');
-      const expires = Date.now() + 180000;
-      pendingLogin = { popup, state, generation, timer: setInterval(() => {
+      const expires = Date.now() + POPUP_WAIT_MS;
+      pendingLogin = { popup, state, generation, expires, timer: setInterval(() => {
         if (!window.sessionLoginCurrent(generation)) return cancelPopup();
         if (popup.closed) return cancelPopup('Connexion fermée. Appuyez de nouveau sur Continuer avec Google.');
         if (Date.now() >= expires) cancelPopup('La connexion a expiré. Appuyez de nouveau sur Continuer avec Google.');
@@ -46,6 +47,7 @@
     window.addEventListener('message', async event => {
       const attempt = pendingLogin;
       if (!attempt || event.origin !== LOGIN_ORIGIN || event.source !== attempt.popup || event.data?.state !== attempt.state || !window.sessionLoginCurrent(attempt.generation)) return;
+      if (Date.now() >= attempt.expires) return cancelPopup('La connexion a expiré. Appuyez de nouveau sur Continuer avec Google.');
       if (event.data.type === 'acj-login-ready') {
         attempt.popup.postMessage({ type: 'acj-login-start', state: attempt.state }, LOGIN_ORIGIN);
         return;
