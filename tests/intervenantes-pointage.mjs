@@ -6,8 +6,12 @@ const deps=process.env.ACJ_DOM_TEST_DEPS||path.resolve('../dom-test/node_modules
 const require=createRequire(path.join(deps,'pointage-test.cjs'));
 const {JSDOM}=require('jsdom'),{IDBFactory}=require('fake-indexeddb');
 const indexedDB=new IDBFactory();
-const script=fs.readFileSync(new URL('../intervenantes/pointage-local.js',import.meta.url),'utf8');
-const html=fs.readFileSync(new URL('../intervenantes/index.html',import.meta.url),'utf8').replace(/<script[^>]+src=[\s\S]*?<\/script>/g,'');
+const company=process.env.ACJ_TEST_COMPANY==='lens'?'lens':'acj';
+const appRoot=new URL(company==='lens'?'../intervenantes/lens/':'../intervenantes/',import.meta.url);
+const storagePrefix=company==='lens'?'acj_lens_intervenantes_':'acj_intervenantes_';
+const apiPath=company==='lens'?'/api/intervenante-lens':'/api/intervenante-pilot';
+const script=fs.readFileSync(new URL('pointage-local.js',appRoot),'utf8');
+const html=fs.readFileSync(new URL('index.html',appRoot),'utf8').replace(/<script[^>]+src=[\s\S]*?<\/script>/g,'');
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const samplePhoto='data:image/jpeg;base64,'+Buffer.from([255,216,255,224,...Array(32).fill(0),255,217]).toString('base64');
 let clock=Date.parse('2026-10-07T09:00:00Z'),offline=false,away=false,availability=false,loseNext=false,rejectPost=false,legacyReceipt=false,failSync=false,pausedSync=null,nativeStatus=null,nativeSyncStatus=null,automaticStatus=null,automaticSyncStatus=null;const sent=[],syncCalls=[],arrivals=new Map(),finishes=new Map();
@@ -15,7 +19,7 @@ const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).forma
 const makeState=id=>{const start=arrivals.get(id),stop=finishes.get(id),native=nativeStatus||(!legacyReceipt?{status:stop?'confirmed':'waiting_for_stop',confirmed:!!stop}:null),confirmed=native?.status==='confirmed'&&native.confirmed===true;return {service_id:id,employee_id:'11',scheduled_date:today(),status:stop?'completed':'active',started_at:start.occurred_at,ended_at:stop?.occurred_at,start_event_id:start.event_id,stop_event_id:stop?.event_id,start_photo:!!start.photo,end_photo:!!stop?.photo,ogust_synced:legacyReceipt||confirmed,ogust_destination:legacyReceipt?'ordre_de_mission':confirmed?'telegestion':null,...(!legacyReceipt?{pointage_destination:'telegestion'}:{}),validated:false,duration_minutes:stop?2:null,scheduled_start:today().replace(/-/g,'')+'0800',scheduled_end:today().replace(/-/g,'')+'1800',...(native?{telegestion:native}:{}),...(automaticStatus?{automatic_realization:automaticStatus}:{})};};
 function setup(email='employee@example.test',role='intervenante',withPlanning=true){
   const errors=[];
-  const dom=new JSDOM(html,{url:'https://thomas-boudin.github.io/devis-ACJ/intervenantes/',runScripts:'dangerously',pretendToBeVisual:true,beforeParse(w){
+  const dom=new JSDOM(html,{url:'https://thomas-boudin.github.io/devis-ACJ/intervenantes/'+(company==='lens'?'lens/':''),runScripts:'dangerously',pretendToBeVisual:true,beforeParse(w){
     w.indexedDB=indexedDB;w.structuredClone=structuredClone;w.AbortSignal=AbortSignal;w.meaningfulOgustNote=value=>String(value||'');
     w.Date=class extends Date{constructor(...args){super(...(args.length?args:[clock]));}static now(){return clock;}};
     Object.defineProperty(w.navigator,'onLine',{get:()=>!offline});
@@ -24,7 +28,7 @@ function setup(email='employee@example.test',role='intervenante',withPlanning=tr
     w.HTMLCanvasElement.prototype.getContext=()=>({drawImage(){}});w.HTMLCanvasElement.prototype.toDataURL=()=>samplePhoto;
     w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};
     w.google={accounts:{id:{initialize(){},renderButton(){},disableAutoSelect(){}}}};
-    w.fetch=async(input,init={})=>{const url=new URL(String(input)),action=url.searchParams.get('action');if(offline)throw Error('offline');assert.ok(init.headers.Authorization.startsWith('Bearer acjs1.'));
+    w.fetch=async(input,init={})=>{const url=new URL(String(input)),action=url.searchParams.get('action');assert.equal(url.origin,'https://acj-ogust-proxy.vercel.app');assert.equal(url.pathname,apiPath,'Each company sends its pointage and native readbacks to its own route');if(offline)throw Error('offline');assert.ok(init.headers.Authorization.startsWith('Bearer acjs1.'));
       if(action==='pointage_day')return new Response(JSON.stringify({ok:true,pointages:[...arrivals.keys()].map(makeState),absences:away?[{start_date:today().replace(/-/g,'')+'0000',end_date:today().replace(/-/g,'')+'2359'}]:[],availability_warnings:availability?[{start_date:'202609141600',end_date:'202612272400'}]:[],active:null}));
       if(action==='pointage'){const payload=JSON.parse(init.body);sent.push(payload);if(rejectPost)return new Response(JSON.stringify({ok:false,error:'POINTAGE_EMPLOYEE_ABSENT'}),{status:409});(payload.type==='start'?arrivals:finishes).set(payload.service_id,payload);if(loseNext){loseNext=false;throw Error('response lost');}legacyReceipt=false;return new Response(JSON.stringify({ok:true,state:makeState(payload.service_id)}));}
       if(action==='pointage_sync'){const payload=JSON.parse(init.body);assert.equal(init.method,'POST');assert.deepEqual(Object.keys(payload).sort(),['confirm','employee_id','scheduled_date','service_id']);assert.equal(payload.confirm,true);syncCalls.push(payload);if(failSync)return new Response(JSON.stringify({ok:false,error:'POINTAGE_OGUST_NOT_CONFIRMED'}),{status:503});if(nativeSyncStatus)nativeStatus=nativeSyncStatus;if(automaticSyncStatus)automaticStatus=automaticSyncStatus;legacyReceipt=false;const state=makeState(payload.service_id);if(pausedSync)await pausedSync;return new Response(JSON.stringify({ok:true,state}));}
@@ -35,13 +39,13 @@ function setup(email='employee@example.test',role='intervenante',withPlanning=tr
     w.addEventListener('error',e=>errors.push(e.message));w.addEventListener('unhandledrejection',e=>errors.push(String(e.reason)));
   }});
   // This suite mounts an already-authenticated pointage screen; onboarding is tested separately.
-  const w=dom.window;const token='acjs1.'+Buffer.from(JSON.stringify({email})).toString('base64url')+'.fixture';w.sessionStorage.setItem('acj_intervenantes_google_token',token);w.document.getElementById('employee').innerHTML='<option value="11">Intervenante test</option>';w.document.getElementById('app').hidden=false;w.ACJ_INTERVENANTES_ROLE=role;w.loadPlanning=()=>{};
+  const w=dom.window;const token='acjs1.'+Buffer.from(JSON.stringify({email})).toString('base64url')+'.fixture';w.sessionStorage.setItem(storagePrefix+'google_token',token);w.document.getElementById('employee').innerHTML='<option value="11">Intervenante test</option>';w.document.getElementById('app').hidden=false;w.ACJ_INTERVENANTES_ROLE=role;w.loadPlanning=()=>{};
   w.eval(script);
   const render=()=>w.render(withPlanning?[{id_service:'101',id_employee:'11',status:'A',start_date:today().replace(/-/g,'')+'0800',end_date:today().replace(/-/g,'')+'1800',start_time:'08:00',end_time:'18:00',customer:{name:'Client test'},product:{label:'Ménage'}}]:[]);render();
   return {dom,w,errors,render};
 }
 async function settle(condition,description){for(let n=0;n<100;n++){if(condition())return;await pause(20);}throw Error('Timeout: '+description);}
-async function readStore(name){const database=await new Promise((resolve,reject)=>{const r=indexedDB.open('acj_intervenantes_pointage_v2',1);r.onsuccess=()=>resolve(r.result);r.onerror=reject;});return new Promise(resolve=>{const r=database.transaction(name).objectStore(name).getAll();r.onsuccess=()=>{database.close();resolve(r.result);};});}
+async function readStore(name){const database=await new Promise((resolve,reject)=>{const r=indexedDB.open(storagePrefix+'pointage_v2',1);r.onsuccess=()=>resolve(r.result);r.onerror=reject;});return new Promise(resolve=>{const r=database.transaction(name).objectStore(name).getAll();r.onsuccess=()=>{database.close();resolve(r.result);};});}
 function selectPhoto(w,type='image/jpeg'){const input=w.document.querySelector('dialog input[type=file]');Object.defineProperty(input,'files',{configurable:true,value:[new w.File(['fixture'],'photo.jpg',{type})]});input.dispatchEvent(new w.Event('change'));}
 async function takePhotoAndConfirm(w){const d=w.document.querySelector('dialog'),input=d.querySelector('input[type=file]');assert.equal(input.getAttribute('capture'),'environment');assert.equal(input.required,true);assert.match(d.querySelector('label').textContent,/obligatoire/);assert.equal(d.querySelector('.confirm').disabled,true,'Start and end both require a prepared photo');selectPhoto(w);await settle(()=>!d.querySelector('.confirm').disabled,'photo compression');d.querySelector('.confirm').click();await settle(()=>!w.document.querySelector('dialog'),'capture persisted');}
 
