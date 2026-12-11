@@ -79,6 +79,11 @@ for (const company of ['acj', 'lens']) {
     return new Promise((resolve, reject) => { const req = db.transaction(store).objectStore(store).getAll(); req.onsuccess = () => { db.close(); resolve(req.result); }; req.onerror = () => { db.close(); reject(req.error); }; });
   }
   async function ready(f) { await until(() => !f.doc.getElementById('app').hidden && (f.doc.querySelector('.pointage')?.disabled === false || f.doc.querySelector('dialog .photoButton')), 'Authenticated planning restored'); }
+  async function close(f) {
+    // Let pending fake-indexeddb transactions and response bodies finish. A real
+    // renderer termination discards those callbacks; jsdom retains their realm.
+    await pause(80); f.dom.window.close();
+  }
   async function selectPhoto(f) {
     const input = f.doc.querySelector('dialog input[type=file]');
     Object.defineProperty(input, 'files', { configurable: true, value: [new f.w.File(['fixture'], 'camera.jpg', { type: 'image/jpeg' })] });
@@ -92,14 +97,14 @@ for (const company of ['acj', 'lens']) {
   assert.equal(f.doc.getElementById('login').hidden, true, 'Temporary recovery does not display credential entry');
   assert.equal(f.doc.getElementById('app').hidden, true, 'An unchecked session cannot expose the planning');
   network.mode = 'ok'; f.w.dispatchEvent(new f.w.Event('online')); await ready(f);
-  assert.deepEqual(f.errors, []); f.dom.window.close();
+  assert.deepEqual(f.errors, []); await close(f);
 
   for (const mode of ['503', '401']) {
     network.mode = mode; f = boot(); await pause(70);
     assert.equal(f.w.localStorage.getItem(tokenKey), mode === '401' ? null : savedToken, 'Only an authentication refusal clears the saved session');
     assert.equal(f.w.localStorage.getItem(otherKey), 'independent-company-session');
     if (mode === '401') assert.equal(f.doc.getElementById('login').hidden, false);
-    assert.deepEqual(f.errors, []); f.dom.window.close();
+    assert.deepEqual(f.errors, []); await close(f);
   }
 
   network.mode = 'network'; f = boot(); await pause(50);
@@ -110,7 +115,7 @@ for (const company of ['acj', 'lens']) {
   assert.equal(calls.length, callsBeforeLogout, 'Explicit logout cancels every automatic session retry');
   assert.equal(f.doc.getElementById('login').hidden, false);
   assert.equal(f.w.localStorage.getItem(otherKey), 'independent-company-session');
-  assert.deepEqual(f.errors, []); f.dom.window.close();
+  assert.deepEqual(f.errors, []); await close(f);
 
   network.mode = 'ok';
   for (const phase of ['start', 'stop']) {
@@ -119,7 +124,7 @@ for (const company of ['acj', 'lens']) {
     f.doc.querySelector('dialog .photoButton').click();
     assert.ok(network.cameraOpened > 0);
     await until(async () => (await records('drafts')).length === 1, 'Capture context saved before the native camera opens');
-    let storage = f.storage(); f.dom.window.close();
+    let storage = f.storage(); await close(f);
     f = boot(storage); await ready(f);
     await until(() => f.doc.querySelector('dialog .photoButton'), 'An interrupted camera attempt returns to the same intervention');
     assert.equal(f.doc.querySelector('dialog .confirm').disabled, true, 'An interrupted capture still requires a photo');
@@ -127,7 +132,7 @@ for (const company of ['acj', 'lens']) {
     await selectPhoto(f);
     assert.ok(network.bitmapClosed > 0, 'Decoded camera memory is released');
     assert.equal((await records('drafts'))[0].photo, photo);
-    storage = f.storage(); f.dom.window.close();
+    storage = f.storage(); await close(f);
     f = boot(storage); await ready(f);
     await until(() => f.doc.querySelector('dialog img')?.src === photo && f.doc.querySelector('dialog .confirm')?.disabled === false, 'The prepared photo survives an application reload and is ready to confirm');
     assert.equal(f.doc.querySelector('dialog .confirm').disabled, false);
@@ -138,7 +143,7 @@ for (const company of ['acj', 'lens']) {
     await until(async () => (await records('drafts')).length === 0, 'Confirmed draft removed after the clock event is safely queued');
     assert.equal(f.w.localStorage.getItem(tokenKey), savedToken);
     assert.equal(f.w.localStorage.getItem(otherKey), 'independent-company-session');
-    assert.deepEqual(f.errors, []); f.dom.window.close(); clock += 120000;
+    assert.deepEqual(f.errors, []); await close(f); clock += 120000;
   }
   console.log('Camera/session recovery OK: ' + company + ' (network interruption, authentication refusal, native camera restart, start/end photo drafts, single explicit confirmation)');
 }

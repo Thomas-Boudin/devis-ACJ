@@ -121,7 +121,7 @@
       if(draft.employee_id!==eid||draft.scheduled_date!==selectedDate)return;
       const service=rows.find(s=>String(s.id_service)===draft.service_id),state=states.get(draft.service_id);
       const advanced=draft.phase==='start'?!!state?.start_event_id:state?.status!=='active'||state.start_event_id!==draft.start_event_id;
-      if(!service||advanced||absent(service)||(service.status&&service.status!=='A'&&state?.status!=='active')||otherActive(draft.service_id)){await removeDraft(draft);return;}
+      if(!service||advanced||state?.blocked||(!state&&(absent(service)||(service.status&&service.status!=='A')||otherActive(draft.service_id)))){await removeDraft(draft);return;}
       if(draft.photo&&(!draft.photo.startsWith('data:image/jpeg;base64,')||draft.photo.length>=1_130_000))draft.photo=null;
       await capture(service,draft);
     }catch(e){banner(message(e));}finally{restoringDraft=false;}
