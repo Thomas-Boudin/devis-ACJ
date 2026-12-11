@@ -42,7 +42,7 @@ new Function(intervenantesBootstrap);
 expect(intervenantesLoader.includes('accounts.google.com/gsi/client'),'Intervenantes doit pouvoir recharger Google de façon autonome');
 expect(intervenantesLoader.includes('acj_retry'),'Intervenantes doit avoir une deuxième tentative Google mobile');
 expect(intervenantesLoader.includes("document.readyState === 'loading'"),'Le secours Google doit démarrer même s’il est injecté après DOMContentLoaded');
-expect(intervenantesBootstrap.includes("./google-loader.js?v=20261130-acj-1"),'Le bootstrap Intervenantes doit charger le secours Google actuel');
+expect(intervenantesBootstrap.includes("./google-loader.js?v=20261211-google-wait-1"),'Le bootstrap Intervenantes doit charger le secours Google actuel');
 await import('./intervenantes-google-loader.mjs');
 
 console.log('Smoke tests Devis ACJ: OK');
