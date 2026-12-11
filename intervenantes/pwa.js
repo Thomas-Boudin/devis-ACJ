@@ -1,5 +1,5 @@
 (() => {
-  const SW='./notification-sw.js?v=20261211-lens-telegestion-1';
+  const SW='./notification-sw.js?v=20261211-google-wait-1';
   let deferred=null,installed=false,pending=false;
   const standalone=()=>window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone===true;
   function update(){document.querySelectorAll('.acjInstallEntry').forEach(node=>{node.hidden=installed||standalone();node.querySelector('button').title=deferred?'Installer ACJ Intervenantes':'Afficher les instructions d’installation';});}

@@ -1,10 +1,10 @@
 name: Intervenantes Lens isolation
 on:
   pull_request:
-    paths: ['intervenantes/**', 'scripts/build-intervenantes-lens.mjs', 'tests/intervenantes-password.mjs', 'tests/intervenantes-company-switch.mjs', 'tests/intervenantes-telegestion-connection.mjs', 'tests/intervenantes-pointage.mjs', 'tests/intervenantes-pwa.mjs', '.github/workflows/intervenantes-lens.yml']
+    paths: ['intervenantes/**', 'scripts/build-intervenantes-lens.mjs', 'tests/intervenantes-password.mjs', 'tests/intervenantes-company-switch.mjs', 'tests/intervenantes-telegestion-connection.mjs', 'tests/intervenantes-pointage.mjs', 'tests/intervenantes-pwa.mjs', 'tests/intervenantes-google-login.mjs', '.github/workflows/intervenantes-lens.yml']
   push:
     branches: [main]
-    paths: ['intervenantes/**', 'scripts/build-intervenantes-lens.mjs', 'tests/intervenantes-password.mjs', 'tests/intervenantes-company-switch.mjs', 'tests/intervenantes-telegestion-connection.mjs', 'tests/intervenantes-pointage.mjs', 'tests/intervenantes-pwa.mjs', '.github/workflows/intervenantes-lens.yml']
+    paths: ['intervenantes/**', 'scripts/build-intervenantes-lens.mjs', 'tests/intervenantes-password.mjs', 'tests/intervenantes-company-switch.mjs', 'tests/intervenantes-telegestion-connection.mjs', 'tests/intervenantes-pointage.mjs', 'tests/intervenantes-pwa.mjs', 'tests/intervenantes-google-login.mjs', '.github/workflows/intervenantes-lens.yml']
 permissions:
   contents: read
 jobs:
@@ -38,3 +38,10 @@ jobs:
       - run: node tests/intervenantes-pwa.mjs
         env:
           ACJ_DOM_TEST_DEPS: ${{ runner.temp }}/lens-dom-deps/node_modules
+      - run: node tests/intervenantes-google-login.mjs
+        env:
+          ACJ_DOM_TEST_DEPS: ${{ runner.temp }}/lens-dom-deps/node_modules
+      - run: node tests/intervenantes-google-login.mjs
+        env:
+          ACJ_DOM_TEST_DEPS: ${{ runner.temp }}/lens-dom-deps/node_modules
+          ACJ_TEST_COMPANY: lens
