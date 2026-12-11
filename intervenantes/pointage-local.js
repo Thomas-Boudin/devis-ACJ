@@ -2,7 +2,7 @@
   const API='https://acj-ogust-proxy.vercel.app/api/intervenante-pilot',TOKEN='acj_intervenantes_google_token';
   // Never import the old local test queue as actual worked hours.
   const DB='acj_intervenantes_pointage_v2',states=new Map(),syncAttempts=new Set(),syncing=new Set();
-  let dbPromise,rows=[],cards=[],currentOwner='',busy=false,flushing=false,remoteActive=null,absences=[],availabilityWarnings=[],generation=0;
+  let dbPromise,draftDbPromise,restoringDraft=false,rows=[],cards=[],currentOwner='',busy=false,flushing=false,remoteActive=null,absences=[],availabilityWarnings=[],generation=0;
   const $=id=>document?.getElementById(id),token=()=>sessionStorage.getItem(TOKEN)||localStorage.getItem(TOKEN)||'';
   function owner(){try{return String(JSON.parse(atob(token().split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).email||'').toLowerCase();}catch{return '';}}
   const employee=()=>String($('employee')?.value||''),date=()=>String($('datePicker')?.value||''),key=id=>`${owner()}:${id}`;
@@ -17,6 +17,12 @@
   function db(){if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{if(!window.indexedDB)return reject(new Error('POINTAGE_LOCAL_STORAGE_UNAVAILABLE'));const req=indexedDB.open(DB,1);req.onupgradeneeded=()=>{req.result.createObjectStore('states',{keyPath:'key'});req.result.createObjectStore('events',{keyPath:'key'});};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(new Error('POINTAGE_LOCAL_STORAGE_UNAVAILABLE'));});return dbPromise;}
   async function all(store){const database=await db();return new Promise((resolve,reject)=>{const req=database.transaction(store).objectStore(store).getAll();req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(new Error('POINTAGE_LOCAL_STORAGE_UNAVAILABLE'));});}
   async function save(state,event,remove){const database=await db();return new Promise((resolve,reject)=>{const tx=database.transaction(['states','events'],'readwrite');if(state)tx.objectStore('states').put(state);if(event)tx.objectStore('events').put(event);if(remove)tx.objectStore('events').delete(remove);tx.oncomplete=()=>{if(state)states.set(state.service_id,state);resolve();};tx.onerror=tx.onabort=()=>reject(new Error('POINTAGE_LOCAL_STORAGE_UNAVAILABLE'));});}
+  // Keep unconfirmed camera work separate from immutable clock events. Opening
+  // or restoring a camera draft must never enqueue or transmit worked hours.
+  function draftDb(){if(!draftDbPromise)draftDbPromise=new Promise((resolve,reject)=>{if(!window.indexedDB)return reject(new Error('POINTAGE_LOCAL_STORAGE_UNAVAILABLE'));const req=indexedDB.open('acj_intervenantes_capture_v1',1);req.onupgradeneeded=()=>req.result.createObjectStore('drafts',{keyPath:'key'});req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(new Error('POINTAGE_LOCAL_STORAGE_UNAVAILABLE'));});return draftDbPromise;}
+  async function readDraft(selectedOwner){const database=await draftDb();return new Promise((resolve,reject)=>{const req=database.transaction('drafts').objectStore('drafts').get(selectedOwner);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(new Error('POINTAGE_LOCAL_STORAGE_UNAVAILABLE'));});}
+  async function writeDraft(draft){const database=await draftDb();return new Promise((resolve,reject)=>{const tx=database.transaction('drafts','readwrite');tx.objectStore('drafts').put(draft);tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(new Error('POINTAGE_LOCAL_STORAGE_UNAVAILABLE'));});}
+  async function removeDraft(draft){const database=await draftDb();return new Promise((resolve,reject)=>{const tx=database.transaction('drafts','readwrite'),store=tx.objectStore('drafts'),req=store.get(draft.key);req.onsuccess=()=>{if(req.result?.capture_id===draft.capture_id)store.delete(draft.key);};tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(new Error('POINTAGE_LOCAL_STORAGE_UNAVAILABLE'));});}
   async function call(action,params={},post=false,raw=false){const u=new URL(API);u.searchParams.set('action',action);if(!post)Object.entries(params).forEach(([k,v])=>u.searchParams.set(k,v));const headers={Authorization:`Bearer ${token()}`};if(post)headers['Content-Type']='application/json';const response=await fetch(u,{method:post?'POST':'GET',headers,body:post?JSON.stringify(params):undefined,cache:'no-store',signal:AbortSignal.timeout(45000)});if(raw&&response.ok)return response.blob();const data=await response.json().catch(()=>({}));if(!response.ok||data.ok===false)throw Object.assign(new Error(data.error||'POINTAGE_NETWORK'),{status:response.status});return data;}
   const messages={
     POINTAGE_LOCAL_STORAGE_UNAVAILABLE:'Le stockage du téléphone est indisponible. Le pointage ne peut pas être conservé.',
@@ -62,31 +68,63 @@
   function p(d,text,cls){const n=document.createElement('p');n.textContent=text;if(cls)n.className=cls;d.appendChild(n);return n;}
   function button(text,cls,fn){const b=document.createElement('button');b.type='button';b.className=cls||'';b.textContent=text;b.onclick=fn;return b;}
   function gps(){return new Promise(resolve=>{if(!navigator.geolocation)return resolve({status:'unsupported'});navigator.geolocation.getCurrentPosition(pos=>resolve({status:'ok',lat:Number(pos.coords.latitude.toFixed(6)),lng:Number(pos.coords.longitude.toFixed(6)),accuracy_m:Math.round(pos.coords.accuracy||0)}),e=>resolve({status:e.code===1?'denied':'unavailable'}),{enableHighAccuracy:true,timeout:6000,maximumAge:30000});});}
-  async function compress(file){if(!file||!file.type.startsWith('image/'))throw new Error('POINTAGE_PHOTO_INVALID');const url=URL.createObjectURL(file);try{const img=await new Promise((resolve,reject)=>{const i=new Image();i.onload=()=>resolve(i);i.onerror=()=>reject(new Error('POINTAGE_PHOTO_INVALID'));i.src=url;});const scale=Math.min(1,1400/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*scale));c.height=Math.max(1,Math.round(img.height*scale));c.getContext('2d').drawImage(img,0,0,c.width,c.height);for(const quality of [.78,.6,.42]){const data=c.toDataURL('image/jpeg',quality);if(data.length<1_130_000)return data;}throw new Error('POINTAGE_PHOTO_TOO_LARGE');}finally{URL.revokeObjectURL(url);}}
-  async function capture(service){
+  async function compress(file){
+    if(!file||!file.type.startsWith('image/'))throw new Error('POINTAGE_PHOTO_INVALID');
+    let img,url,canvas;
+    try{
+      // Decode a reduced bitmap where supported instead of retaining the full
+      // camera resolution in an Image plus a canvas on a memory-limited phone.
+      if(typeof window.createImageBitmap==='function'){try{img=await window.createImageBitmap(file,{resizeWidth:1400,resizeQuality:'high',imageOrientation:'from-image'});}catch{}}
+      if(!img){url=URL.createObjectURL(file);img=await new Promise((resolve,reject)=>{const i=new Image();i.onload=()=>resolve(i);i.onerror=()=>reject(new Error('POINTAGE_PHOTO_INVALID'));i.src=url;});}
+      const scale=Math.min(1,1400/Math.max(img.width,img.height));canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+      for(const quality of [.78,.6,.42]){const data=canvas.toDataURL('image/jpeg',quality);if(data.length<1_130_000)return data;}throw new Error('POINTAGE_PHOTO_TOO_LARGE');
+    }finally{if(img?.close)img.close();else if(img)img.src='';if(canvas){canvas.width=0;canvas.height=0;}if(url)URL.revokeObjectURL(url);}
+  }
+  async function capture(service,restored){
     if(busy||!owner())return;busy=true;
+    const selectedOwner=owner(),selectedEmployee=employee(),selectedDate=date();
     const previous=states.get(String(service.id_service)),phase=previous?.status==='active'?'stop':'start';
+    const draft={key:selectedOwner,capture_id:restored?.capture_id||crypto.randomUUID(),owner:selectedOwner,employee_id:selectedEmployee,scheduled_date:selectedDate,service_id:String(service.id_service),phase,start_event_id:previous?.start_event_id||null,created_at:restored?.created_at||new Date().toISOString(),photo:restored?.photo||null};
+    const sameContext=()=>owner()===selectedOwner&&currentOwner===selectedOwner&&employee()===selectedEmployee&&date()===selectedDate&&!$('app')?.hidden;
     const d=dialog(phase==='start'?'Démarrer l’intervention':'Terminer l’intervention');p(d,service.customer?.name||'Prestation');
     const label=document.createElement('label');label.textContent=phase==='start'?'Photo de début obligatoire':'Photo de fin obligatoire';d.appendChild(label);
     const input=document.createElement('input');input.type='file';input.accept='image/*';input.required=true;input.setAttribute('capture','environment');input.hidden=true;d.appendChild(input);
     const photoButton=button('Prendre une photo','photoButton',()=>input.click());d.appendChild(photoButton);
     const preview=document.createElement('img');preview.alt='Photo de la prestation';preview.hidden=true;d.appendChild(preview);
-    const error=p(d,'','error'),footer=document.createElement('footer');let photo=null,processing=false,photoAttempt=0;
+    const error=p(d,'','error'),footer=document.createElement('footer');let photo=draft.photo,processing=false,photoAttempt=0;
+    photoButton.disabled=true;
+    if(photo){preview.src=photo;preview.hidden=false;setText(photoButton,'Reprendre la photo');p(d,'Votre photo a été récupérée. Confirmez le pointage pour l’enregistrer.');}
+    const draftReady=writeDraft(draft).then(()=>{if(d.isConnected){photoButton.disabled=false;confirm.disabled=!photo;}return true;},e=>{if(d.isConnected)setText(error,message(e));return false;});
     const cancel=button('Annuler','cancel',()=>d.close()),confirm=button(phase==='start'?'Démarrer':'Terminer','confirm',async()=>{
       if(processing)return;
       if(!photo){setText(error,messages.POINTAGE_PHOTO_REQUIRED);return;}
       if(phase==='stop'&&Date.now()-Date.parse(previous.started_at)<60000){setText(error,messages.POINTAGE_DURATION_INVALID);return;}
       processing=true;confirm.disabled=true;cancel.disabled=true;photoButton.disabled=true;const occurred_at=new Date().toISOString();
-      try{const selectedOwner=owner();if(!selectedOwner||selectedOwner!==currentOwner)throw new Error('AUTH_REQUIRED');
-        const event_id=crypto.randomUUID(),event={key:`${selectedOwner}:${event_id}`,owner:selectedOwner,event_id,type:phase,service_id:String(service.id_service),employee_id:employee(),scheduled_date:previous?.scheduled_date||date(),occurred_at,gps:await gps(),photo};
+      try{if(!sameContext())throw new Error('AUTH_REQUIRED');const position=await gps();if(!sameContext())throw new Error('AUTH_REQUIRED');
+        const event_id=crypto.randomUUID(),event={key:`${selectedOwner}:${event_id}`,owner:selectedOwner,event_id,type:phase,service_id:String(service.id_service),employee_id:selectedEmployee,scheduled_date:previous?.scheduled_date||selectedDate,occurred_at,gps:position,photo};
         const state={...previous,key:key(service.id_service),owner:selectedOwner,service_id:event.service_id,employee_id:event.employee_id,scheduled_date:event.scheduled_date,status:phase==='start'?'active':'completed',ogust_synced:false,error:null,pending:true};
         if(phase==='start')Object.assign(state,{started_at:occurred_at,start_event_id:event_id,start_photo:!!photo,start_gps_status:event.gps.status});else Object.assign(state,{ended_at:occurred_at,stop_event_id:event_id,end_photo:!!photo,end_gps_status:event.gps.status});
-        await save(state,event);d.close();paintAll();flush();
+        await save(state,event);await removeDraft(draft).catch(()=>{});d.close();paintAll();flush();
       }catch(e){setText(error,message(e));confirm.disabled=!photo;cancel.disabled=false;photoButton.disabled=false;processing=false;}
     });
     confirm.disabled=true;
-    input.onchange=async()=>{if(processing||!input.files?.[0])return;const attempt=++photoAttempt;photo=null;confirm.disabled=true;photoButton.disabled=true;preview.hidden=true;preview.removeAttribute('src');setText(error,'');setText(photoButton,'Prendre une photo');try{const value=await compress(input.files[0]);if(attempt!==photoAttempt||!d.isConnected)return;photo=value;preview.src=photo;preview.hidden=false;setText(photoButton,'Reprendre la photo');}catch(e){if(attempt===photoAttempt&&d.isConnected)setText(error,message(e));}finally{if(attempt===photoAttempt&&d.isConnected){confirm.disabled=!photo;photoButton.disabled=false;}}};
-    footer.append(cancel,confirm);d.appendChild(footer);d.addEventListener('cancel',e=>{if(processing)e.preventDefault();});d.addEventListener('close',()=>{busy=false;paintAll();},{once:true});
+    input.onchange=async()=>{if(processing||!input.files?.[0])return;const file=input.files[0],attempt=++photoAttempt;photo=null;confirm.disabled=true;photoButton.disabled=true;preview.hidden=true;preview.removeAttribute('src');setText(error,'');setText(photoButton,'Prendre une photo');try{if(!await draftReady)throw new Error('POINTAGE_LOCAL_STORAGE_UNAVAILABLE');await writeDraft({...draft,photo:null});const value=await compress(file);if(attempt!==photoAttempt||!d.isConnected||!sameContext())return;await writeDraft({...draft,photo:value});if(attempt!==photoAttempt||!d.isConnected||!sameContext())return;photo=value;preview.src=photo;preview.hidden=false;setText(photoButton,'Reprendre la photo');}catch(e){if(attempt===photoAttempt&&d.isConnected)setText(error,message(e));}finally{input.value='';if(attempt===photoAttempt&&d.isConnected){confirm.disabled=!photo;photoButton.disabled=false;}}};
+    const sessionChange=()=>{if(owner()!==selectedOwner)d.close();};document.addEventListener('acj:session-changed',sessionChange);
+    footer.append(cancel,confirm);d.appendChild(footer);d.addEventListener('cancel',e=>{if(processing)e.preventDefault();});d.addEventListener('close',()=>{photoAttempt++;document.removeEventListener('acj:session-changed',sessionChange);preview.removeAttribute('src');photo=null;busy=false;removeDraft(draft).catch(()=>{});paintAll();},{once:true});
+  }
+  async function resumeCapture(){
+    if(busy||restoringDraft||!owner()||currentOwner!==owner()||$('app')?.hidden)return;
+    restoringDraft=true;const selectedOwner=owner(),eid=employee(),selectedDate=date();
+    try{
+      const draft=await readDraft(selectedOwner);if(!draft||busy||owner()!==selectedOwner||employee()!==eid||date()!==selectedDate||$('app')?.hidden)return;
+      if(!['start','stop'].includes(draft.phase)||draft.scheduled_date!==today()||!Number.isFinite(Date.parse(draft.created_at))||Date.now()-Date.parse(draft.created_at)>86400000){await removeDraft(draft);return;}
+      if(draft.employee_id!==eid||draft.scheduled_date!==selectedDate)return;
+      const service=rows.find(s=>String(s.id_service)===draft.service_id),state=states.get(draft.service_id);
+      const advanced=draft.phase==='start'?!!state?.start_event_id:state?.status!=='active'||state.start_event_id!==draft.start_event_id;
+      if(!service||advanced||absent(service)||(service.status&&service.status!=='A'&&state?.status!=='active')||otherActive(draft.service_id)){await removeDraft(draft);return;}
+      if(draft.photo&&(!draft.photo.startsWith('data:image/jpeg;base64,')||draft.photo.length>=1_130_000))draft.photo=null;
+      await capture(service,draft);
+    }catch(e){banner(message(e));}finally{restoringDraft=false;}
   }
   async function viewPhoto(state,phase){const d=dialog(phase==='start'?'Photo de début':'Photo de fin'),status=p(d,'Chargement de la photo…');d.appendChild(button('Fermer','cancel',()=>d.close()));try{const blob=await call('pointage_photo',{service_id:state.service_id,employee_id:state.employee_id,date:state.scheduled_date,type:phase},false,true);const img=document.createElement('img'),url=URL.createObjectURL(blob);img.src=url;img.alt=phase==='start'?'Photo de début':'Photo de fin';d.insertBefore(img,status);status.remove();d.addEventListener('close',()=>URL.revokeObjectURL(url),{once:true});}catch{setText(status,'La photo sera consultable après son envoi.');}}
   async function validate(state){const d=dialog('Valider les heures réelles');p(d,`Prévu : ${state.scheduled_start?.slice(8,10)||'—'}:${state.scheduled_start?.slice(10,12)||'—'} → ${state.scheduled_end?.slice(8,10)||'—'}:${state.scheduled_end?.slice(10,12)||'—'}`);p(d,`Réalisé : ${time(state.started_at)} → ${time(state.ended_at)} · ${state.duration_minutes} min`);p(d,'La validation remplace les horaires de cette prestation dans Ogust, ajuste la quantité en heures et la marque « Réalisée ». Les pointages et le planning d’origine restent conservés.');const error=p(d,'','error'),footer=document.createElement('footer');const cancel=button('Annuler','cancel',()=>d.close()),confirm=button('Valider dans Ogust','confirm',async()=>{confirm.disabled=true;cancel.disabled=true;try{const result=await call('pointage_validate',{service_id:state.service_id,employee_id:state.employee_id,scheduled_date:state.scheduled_date,confirm:true},true);await save({...state,...result.state,key:key(state.service_id),owner:owner()});paintAll();d.close();if(typeof window.loadPlanning==='function')window.loadPlanning();}catch(e){setText(error,message(e));confirm.disabled=false;cancel.disabled=false;}});footer.append(cancel,confirm);d.appendChild(footer);}
@@ -164,9 +202,9 @@
     try{currentOwner=selectedOwner;const cached=await all('states');if(attempt!==generation)return;states.clear();cached.filter(s=>s.owner===selectedOwner).forEach(s=>states.set(s.service_id,s));paintAll();
       const data=await call('pointage_day',{employee_id:eid,date:selectedDate});if(attempt!==generation||owner()!==selectedOwner||employee()!==eid||date()!==selectedDate)return;remoteActive=data.active||null;absences=data.absences||[];availabilityWarnings=data.availability_warnings||[];
       for(const state of data.pointages||[]){const local=states.get(state.service_id),differentStart=local?.blocked&&state.start_event_id!==local.start_event_id;if(local?.pending&&!differentStart)continue;await save({...local,...state,key:`${selectedOwner}:${state.service_id}`,owner:selectedOwner,pending:false,blocked:false,error:nativeReceipt(state)?null:local?.error||null});}
-      banner('Début et fin : tolérance de ±10 min après confirmation dans Télégestion. Les écarts restent à contrôler par l’agence. L’état est indiqué sous chaque prestation.');paintAll();flush();
+      banner('Début et fin : tolérance de ±10 min après confirmation dans Télégestion. Les écarts restent à contrôler par l’agence. L’état est indiqué sous chaque prestation.');paintAll();flush();await resumeCapture();
       for(const state of data.pointages||[]){if(attempt!==generation||owner()!==selectedOwner||employee()!==eid||date()!==selectedDate)break;const current=states.get(state.service_id);if(current&&!current.pending&&needsSync(current))await syncExisting(current);}
-    }catch(e){if(attempt===generation){banner(message(e));if(e.message==='POINTAGE_LOCAL_STORAGE_UNAVAILABLE')currentOwner='';paintAll();}}
+    }catch(e){if(attempt===generation){banner(message(e));if(e.message==='POINTAGE_LOCAL_STORAGE_UNAVAILABLE')currentOwner='';paintAll();await resumeCapture();}}
   }
   function decorate(value){rows=Array.isArray(value)?value:[];cards=[...document.querySelectorAll('#list .card')];remoteActive=null;absences=[];availabilityWarnings=[];paintAll();refresh();}
   function hook(){const original=window.render;if(typeof original!=='function'||original.__acjPointageWrapped)return false;const wrapped=function(value){const result=original.apply(this,arguments);decorate(value);return result;};wrapped.__acjPointageWrapped=true;window.render=wrapped;return true;}
