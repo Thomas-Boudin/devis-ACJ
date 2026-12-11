@@ -6,7 +6,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const source = path.join(root, 'intervenantes');
 const target = path.join(source, 'lens');
 await fs.mkdir(target, { recursive: true });
-const removed = ['payslips.js', 'requests.js', 'notifications-local.js', 'telegestion-connection.js'];
+const removed = ['payslips.js', 'requests.js', 'notifications-local.js'];
 for (const file of await fs.readdir(source, { withFileTypes: true })) {
   if (!file.isFile()) continue;
   if (/\.png$/.test(file.name)) {
@@ -24,6 +24,9 @@ for (const file of await fs.readdir(source, { withFileTypes: true })) {
     .replaceAll('https://acj-intervenantes.vercel.app/\'', 'https://acj-intervenantes.vercel.app/lens/\'')
     .replaceAll('https://thomas-boudin.github.io/devis-ACJ/intervenantes/\'', 'https://thomas-boudin.github.io/devis-ACJ/intervenantes/lens/\'')
     .replaceAll('ACJ Intervenantes', 'ACJ Intervenantes Lens');
+  if (file.name === 'telegestion-connection.js') {
+    text = text.replace("COMPANY='acj',COMPANY_LABEL='ACJ Services'", "COMPANY='lens',COMPANY_LABEL='ACJ Services Lens'");
+  }
   if (file.name === 'index.html') {
     text = text.replace('ACJ SERVICES', 'ACJ LENS')
       .replace('<button class="navItem" disabled>Paie</button>', '')

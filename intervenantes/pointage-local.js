@@ -48,6 +48,8 @@
     POINTAGE_COMMENT_TOO_LONG:'La note de la prestation Ogust est trop longue pour y ajouter les pointages. Le gestionnaire doit la vérifier.',
     POINTAGE_OGUST_NOT_CONFIRMED:'Le pointage est conservé. Son affichage dans Ogust n’a pas été confirmé.',
     POINTAGE_NATIVE_CONNECTION_REQUIRED:'La connexion à Télégestion doit être terminée par le gestionnaire. Les pointages et les photos sont conservés.',
+    POINTAGE_NATIVE_ESTABLISHMENT_REQUIRED:'L’établissement Ogust de cette société doit être vérifié par l’agence. Les pointages et les photos sont conservés.',
+    POINTAGE_NATIVE_ACCOUNT_MISMATCH:'La connexion Ogust doit être vérifiée pour cette société. Les pointages et les photos sont conservés.',
     POINTAGE_NATIVE_CONFIRMATION_REQUIRED:'Les pointages doivent être confirmés dans Télégestion avant de valider les heures.',
     POINTAGE_NATIVE_MFA_REQUIRED:'Ogust demande une authentification du gestionnaire. Les pointages et les photos sont conservés.',
     POINTAGE_NATIVE_UNCERTAIN:'L’envoi à Télégestion doit être vérifié. Aucun second pointage ne sera créé automatiquement.',
