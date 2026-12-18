@@ -69,7 +69,14 @@
   function dialog(title){const d=document.createElement('dialog');d.className='pointageDialog';const h=document.createElement('h2');h.textContent=title;d.appendChild(h);d.addEventListener('close',()=>d.remove(),{once:true});document.body.appendChild(d);d.showModal();return d;}
   function p(d,text,cls){const n=document.createElement('p');n.textContent=text;if(cls)n.className=cls;d.appendChild(n);return n;}
   function button(text,cls,fn){const b=document.createElement('button');b.type='button';b.className=cls||'';b.textContent=text;b.onclick=fn;return b;}
-  function gps(){return new Promise(resolve=>{if(!navigator.geolocation)return resolve({status:'unsupported'});navigator.geolocation.getCurrentPosition(pos=>resolve({status:'ok',lat:Number(pos.coords.latitude.toFixed(6)),lng:Number(pos.coords.longitude.toFixed(6)),accuracy_m:Math.round(pos.coords.accuracy||0)}),e=>resolve({status:e.code===1?'denied':'unavailable'}),{enableHighAccuracy:true,timeout:6000,maximumAge:30000});});}
+  function gps(){return new Promise(resolve=>{
+    if(!navigator.geolocation)return resolve({status:'unsupported'});
+    // Some mobile browsers never call either geolocation callback after camera
+    // use or a permission dialog. GPS is optional, so never block the photo.
+    const timer=setTimeout(()=>resolve({status:'unavailable'}),7500);
+    const finish=value=>{clearTimeout(timer);resolve(value);};
+    try{navigator.geolocation.getCurrentPosition(pos=>finish({status:'ok',lat:Number(pos.coords.latitude.toFixed(6)),lng:Number(pos.coords.longitude.toFixed(6)),accuracy_m:Math.round(pos.coords.accuracy||0)}),e=>finish({status:e.code===1?'denied':'unavailable'}),{enableHighAccuracy:true,timeout:6000,maximumAge:30000});}catch{finish({status:'unavailable'});}
+  });}
   async function compress(file){
     if(!file||!file.type.startsWith('image/'))throw new Error('POINTAGE_PHOTO_INVALID');
     let img,url,canvas;
@@ -83,9 +90,12 @@
     }finally{if(img?.close)img.close();else if(img)img.src='';if(canvas){canvas.width=0;canvas.height=0;}if(url)URL.revokeObjectURL(url);}
   }
   async function capture(service,restored){
-    if(busy||!owner())return;busy=true;
+    if(busy||!owner()||currentOwner!==owner())return;
     const selectedOwner=owner(),selectedEmployee=employee(),selectedDate=date();
     const previous=states.get(String(service.id_service)),phase=previous?.status==='active'?'stop':'start';
+    if(previous&&(previous.owner!==selectedOwner||previous.employee_id!==selectedEmployee||previous.blocked||previous.status!=='active'))return;
+    if(phase==='start'&&(!rows.some(s=>String(s.id_service)===String(service.id_service))||selectedDate!==today()))return;
+    busy=true;
     const draft={key:selectedOwner,capture_id:restored?.capture_id||crypto.randomUUID(),owner:selectedOwner,employee_id:selectedEmployee,scheduled_date:selectedDate,service_id:String(service.id_service),phase,start_event_id:previous?.start_event_id||null,created_at:restored?.created_at||new Date().toISOString(),photo:restored?.photo||null};
     const sameContext=()=>owner()===selectedOwner&&currentOwner===selectedOwner&&employee()===selectedEmployee&&date()===selectedDate&&!$('app')?.hidden;
     const d=dialog(phase==='start'?'Démarrer l’intervention':'Terminer l’intervention');p(d,service.customer?.name||'Prestation');
@@ -121,7 +131,8 @@
       const draft=await readDraft(selectedOwner);if(!draft||busy||owner()!==selectedOwner||employee()!==eid||date()!==selectedDate||$('app')?.hidden)return;
       if(!['start','stop'].includes(draft.phase)||draft.scheduled_date!==today()||!Number.isFinite(Date.parse(draft.created_at))||Date.now()-Date.parse(draft.created_at)>86400000){await removeDraft(draft);return;}
       if(draft.employee_id!==eid||draft.scheduled_date!==selectedDate)return;
-      const service=rows.find(s=>String(s.id_service)===draft.service_id),state=states.get(draft.service_id);
+      const state=states.get(draft.service_id);
+      const service=rows.find(s=>String(s.id_service)===draft.service_id)||(draft.phase==='stop'&&state?.status==='active'&&state.employee_id===eid?{id_service:state.service_id}:null);
       const advanced=draft.phase==='start'?!!state?.start_event_id:state?.status!=='active'||state.start_event_id!==draft.start_event_id;
       if(!service||advanced||state?.blocked||(!state&&(absent(service)||(service.status&&service.status!=='A')||otherActive(draft.service_id)))){await removeDraft(draft);return;}
       if(draft.photo&&(!draft.photo.startsWith('data:image/jpeg;base64,')||draft.photo.length>=1_130_000))draft.photo=null;
@@ -184,12 +195,14 @@
     let history=$('pointageHistory');const empty=list.querySelector('.empty');if(empty)empty.hidden=recorded.length>0;
     if(!recorded.length){history?.remove();return;}
     if(!history){history=document.createElement('section');history.id='pointageHistory';history.className='pointageHistory';history.setAttribute('aria-label','Pointages enregistrés');list.appendChild(history);}
-    const signature=JSON.stringify(recorded.map(state=>[state.service_id,state.scheduled_start,state.scheduled_end,description(state),state.start_photo,state.end_photo,syncing.has(syncKey(state))]));
+    const signature=JSON.stringify([busy,recorded.map(state=>[state.service_id,state.status,state.blocked,state.scheduled_start,state.scheduled_end,description(state),state.start_photo,state.end_photo,syncing.has(syncKey(state))])]);
     if(history.dataset.signature===signature)return;history.dataset.signature=signature;history.replaceChildren();
-    const title=document.createElement('h2');title.textContent='Pointages enregistrés';history.appendChild(title);p(history,'Ces interventions n’apparaissent pas dans le planning de cette journée. Leurs pointages et leurs photos restent consultables.');
+    const title=document.createElement('h2');title.textContent='Pointages enregistrés';history.appendChild(title);p(history,'Ces interventions n’apparaissent plus dans le planning. Vous pouvez terminer une intervention en cours ; les heures et photos restent conservées.');
     for(const state of recorded){
       const entry=document.createElement('article');entry.className='pointageHistoryEntry';const heading=document.createElement('h3'),start=String(state.scheduled_start||''),end=String(state.scheduled_end||'');heading.textContent=start.length>=12&&end.length>=12?`Intervention prévue de ${start.slice(8,10)}:${start.slice(10,12)} à ${end.slice(8,10)}:${end.slice(10,12)}`:'Intervention pointée';entry.appendChild(heading);
-      const meta=document.createElement('div');meta.className='pointageMeta';meta.classList.toggle('pending',!!state.pending||!!state.error);p(meta,description(state),'pointageDescription');const tools=document.createElement('div');tools.className='pointageTools';paintTools(tools,state.service_id,state,false);meta.appendChild(tools);entry.appendChild(meta);history.appendChild(entry);
+      const meta=document.createElement('div');meta.className='pointageMeta';meta.classList.toggle('pending',!!state.pending||!!state.error);p(meta,description(state),'pointageDescription');const tools=document.createElement('div');tools.className='pointageTools';paintTools(tools,state.service_id,state,false);
+      if(state.status==='active'&&!state.blocked){const finish=button('TERMINER L’INTERVENTION','pointageHistoryStop',()=>capture({id_service:state.service_id}));finish.disabled=busy||!currentOwner;tools.prepend(finish);}
+      meta.appendChild(tools);entry.appendChild(meta);history.appendChild(entry);
     }
   }
   function paintAll(){cards.forEach((card,i)=>{if(card.isConnected)paint(card,rows[i]||{});});paintHistory();}

@@ -143,6 +143,21 @@ arrivals.clear();finishes.clear();
 }
 arrivals.clear();finishes.clear();away=true;session=setup('another@example.test');await settle(()=>session.w.document.querySelector('.pointageDescription')?.textContent.includes('Absente'),'absence displayed');assert.equal(session.w.document.querySelector('.pointage').disabled,true);assert.equal(session.w.document.querySelector('.pointage').textContent,'ABSENCE DÉCLARÉE','A real HR absence still wins when availability warnings are present');assert.deepEqual(session.errors,[]);session.dom.window.close();availability=false;
 away=false;rejectPost=true;session=setup('offline-absence@example.test');await settle(()=>!session.w.document.querySelector('.pointage').disabled,'eligible before absence update');session.w.document.querySelector('.pointage').click();await takePhotoAndConfirm(session.w);await settle(()=>session.w.document.querySelector('.pointageDescription').textContent.includes('Envoi bloqué'),'permanent rejection distinguished from network retry');assert.equal(session.w.document.querySelector('.pointage').disabled,true);const retained=(await readStore('events')).filter(e=>e.owner==='offline-absence@example.test');assert.equal(retained.length,1);assert.equal(retained[0].blocked,true);assert.equal(retained[0].photo,samplePhoto,'Rejected clock and photo remain recoverable');rejectPost=false;session.w.document.querySelector('.pointageTools button:last-child').click();await settle(()=>session.w.document.querySelector('.pointageDescription').textContent.includes('Début enregistré'),'explicit retry after manager resolves absence');assert.equal((await readStore('events')).filter(e=>e.owner==='offline-absence@example.test').length,0);assert.deepEqual(session.errors,[]);session.dom.window.close();
+// An active intervention removed from the planning remains finishable, with
+// a fresh mandatory photo and only one immutable stop.
+{
+ const before=sent.length;session=setup('removed-planning@example.test','intervenante',false);
+ await settle(()=>session.w.document.querySelector('.pointageHistoryStop'),'finish action on active intervention missing from planning');
+ const doc=session.w.document;
+ assert.equal(doc.querySelector('.pointage'),null);
+ clock+=120000;
+ Object.defineProperty(session.w.navigator,'geolocation',{configurable:true,value:{getCurrentPosition(){throw Error('GPS unavailable');}}});
+ doc.querySelector('.pointageHistoryStop').click();await takePhotoAndConfirm(session.w);
+ await settle(()=>doc.querySelector('#pointageHistory .pointageDescription')?.textContent.includes('Ogust : Télégestion'),'missing intervention finished');
+ assert.equal(sent.length,before+1);assert.equal(sent.at(-1).type,'stop');assert.equal(sent.at(-1).photo,samplePhoto);
+ assert.equal(sent.at(-1).gps.status,'unavailable');assert.equal(doc.querySelector('.pointageHistoryStop'),null);
+ assert.deepEqual(session.errors,[]);session.dom.window.close();
+}
 console.log('Intervenantes pointage UI: OK (mandatory start/end photos, invalid-photo rejection, offline persistence, reload, idempotent retry, private photos, manager review, absences)');
 
 
