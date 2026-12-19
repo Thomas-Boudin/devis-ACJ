@@ -11,7 +11,10 @@
   const nativeReceipt=state=>state?.telegestion?.confirmed===true&&state.telegestion.status==='confirmed';
   const automaticReceipt=state=>state?.automatic_realization?.confirmed===true&&state.automatic_realization.status==='confirmed';
   const automaticReview=state=>state?.automatic_realization?.status==='review_required'&&['POINTAGE_AUTO_UNCERTAIN','POINTAGE_AUTO_UNAVAILABLE'].includes(state.automatic_realization.error);
-  const needsSync=state=>state?.telegestion?.status==='pending'||state?.automatic_realization?.status==='pending'||(state?.status==='completed'&&!state.telegestion);
+  const needsSync=state=>!state?.forgotten_stop&&(state?.telegestion?.status==='pending'||state?.automatic_realization?.status==='pending'||(state?.status==='completed'&&!state.telegestion));
+  const overdue=state=>state?.status==='active'&&Date.now()-Date.parse(state.started_at)>86400000;
+  const parisMinute=iso=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(iso)).replace(' ','T');
+  function reportedTime(local){const wall=Date.parse(local+'Z');if(!Number.isFinite(wall)||new Date(wall).toISOString().slice(0,16)!==local)return NaN;const possible=[60,120].map(o=>wall-o*60000).filter(t=>parisMinute(t)===local);return possible.length===1?possible[0]:NaN;}
   const syncKey=state=>`${state.owner}:${state.service_id}:${state.start_event_id}:${state.stop_event_id||''}:${state.telegestion?.connection_revision||''}:${state.automatic_realization?.policy||''}`;
   const elapsed=iso=>{const n=Math.max(0,Math.floor((Date.now()-Date.parse(iso))/1000));return [Math.floor(n/3600),Math.floor(n%3600/60),n%60].map(v=>String(v).padStart(2,'0')).join(':');};
   function db(){if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{if(!window.indexedDB)return reject(new Error('POINTAGE_LOCAL_STORAGE_UNAVAILABLE'));const req=indexedDB.open(DB,1);req.onupgradeneeded=()=>{req.result.createObjectStore('states',{keyPath:'key'});req.result.createObjectStore('events',{keyPath:'key'});};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(new Error('POINTAGE_LOCAL_STORAGE_UNAVAILABLE'));});return dbPromise;}
@@ -35,7 +38,11 @@
     POINTAGE_EVENT_CONFLICT:'Un pointage existe déjà pour cette étape. Rechargez la journée pour le consulter.',
     POINTAGE_TIME_INVALID:'La date du téléphone ou du pointage est incorrecte. Vérifiez-la.',
     POINTAGE_WRONG_DAY:'Vous pouvez démarrer uniquement une prestation prévue pour aujourd’hui.',
-    POINTAGE_DURATION_INVALID:'La durée doit être comprise entre une minute et 24 heures.',
+    POINTAGE_DURATION_INVALID:'La durée doit être comprise entre une minute et 24 heures. Si vous avez oublié de dépointer, utilisez « Oubli de dépointage ».',
+    POINTAGE_FORGOTTEN_TIME_INVALID:'Indiquez la date et l’heure réelles de départ, après le début, dans les 24 heures et sans date future.',
+    POINTAGE_FORGOTTEN_REASON_REQUIRED:'Indiquez un motif de 5 à 300 caractères.',
+    POINTAGE_FORGOTTEN_REVIEW_REQUIRED:'Heure de départ déclarée sans photo de fin : contrôle manuel par l’agence.',
+    POINTAGE_START_REQUIRED:'Le début doit être enregistré sur le serveur avant de régulariser un oubli.',
     POINTAGE_BILLING_REVIEW_REQUIRED:'Cette prestation exige une vérification manuelle de la quantité à facturer dans Ogust.',
     POINTAGE_AUTO_ALREADY_REALIZED:'La prestation est déjà réalisée dans Ogust avec les horaires prévus conservés.',
     POINTAGE_AUTO_TOLERANCE_EXCEEDED:'Écart supérieur à 10 minutes : contrôle par l’agence.',
@@ -95,6 +102,7 @@
     const previous=states.get(String(service.id_service)),phase=previous?.status==='active'?'stop':'start';
     if(previous&&(previous.owner!==selectedOwner||previous.employee_id!==selectedEmployee||previous.blocked||previous.status!=='active'))return;
     if(phase==='start'&&(!rows.some(s=>String(s.id_service)===String(service.id_service))||selectedDate!==today()))return;
+    if(phase==='stop'&&overdue(previous)){if(restored)await removeDraft(restored).catch(()=>{});return declareForgotten(previous);}
     busy=true;
     const draft={key:selectedOwner,capture_id:restored?.capture_id||crypto.randomUUID(),owner:selectedOwner,employee_id:selectedEmployee,scheduled_date:selectedDate,service_id:String(service.id_service),phase,start_event_id:previous?.start_event_id||null,created_at:restored?.created_at||new Date().toISOString(),photo:restored?.photo||null};
     const sameContext=()=>owner()===selectedOwner&&currentOwner===selectedOwner&&employee()===selectedEmployee&&date()===selectedDate&&!$('app')?.hidden;
@@ -110,7 +118,7 @@
     const cancel=button('Annuler','cancel',()=>d.close()),confirm=button(phase==='start'?'Démarrer':'Terminer','confirm',async()=>{
       if(processing)return;
       if(!photo){setText(error,messages.POINTAGE_PHOTO_REQUIRED);return;}
-      if(phase==='stop'&&Date.now()-Date.parse(previous.started_at)<60000){setText(error,messages.POINTAGE_DURATION_INVALID);return;}
+      if(phase==='stop'&&(Date.now()-Date.parse(previous.started_at)<60000||overdue(previous))){setText(error,messages.POINTAGE_DURATION_INVALID);return;}
       processing=true;confirm.disabled=true;cancel.disabled=true;photoButton.disabled=true;const occurred_at=new Date().toISOString();
       try{if(!sameContext())throw new Error('AUTH_REQUIRED');const position=await gps();if(!sameContext())throw new Error('AUTH_REQUIRED');
         const event_id=crypto.randomUUID(),event={key:`${selectedOwner}:${event_id}`,owner:selectedOwner,event_id,type:phase,service_id:String(service.id_service),employee_id:selectedEmployee,scheduled_date:previous?.scheduled_date||selectedDate,occurred_at,gps:position,photo};
@@ -139,13 +147,60 @@
       await capture(service,draft);
     }catch(e){banner(message(e));}finally{restoringDraft=false;}
   }
+  async function declareForgotten(state){
+    if(busy||!state||state.status!=='active'||state.blocked||state.pending||state.owner!==owner()||currentOwner!==owner()||state.employee_id!==employee())return;
+    busy=true;const selectedOwner=owner(),selectedEmployee=employee(),selectedDate=date();
+    const d=dialog('Oubli de dépointage');
+    p(d,`Début enregistré le ${state.scheduled_date.split('-').reverse().join('/')} à ${time(state.started_at)}.`);
+    p(d,'Indiquez votre heure réelle de départ, pas l’heure actuelle. Aucune photo de fin ne sera inventée. L’agence devra contrôler cette déclaration avant son traitement dans Ogust.');
+    const field=(labelText,type,value,cls)=>{const label=document.createElement('label');label.textContent=labelText;const input=document.createElement('input');input.type=type;input.value=value;input.required=true;input.className=cls;input.style.cssText='display:block;width:100%;margin-top:5px;padding:12px;border:1px solid #cbd5e1;border-radius:10px;font:inherit';label.appendChild(input);d.appendChild(label);return input;};
+    const endDay=field('Date réelle de départ','date',state.scheduled_date,'forgottenDate'),endTime=field('Heure réelle de départ (heure de Paris)','time','','forgottenTime');
+    const reasonLabel=document.createElement('label');reasonLabel.textContent='Motif de l’oubli';const reason=document.createElement('textarea');reason.className='forgottenReason';reason.required=true;reason.maxLength=300;reason.rows=3;reason.placeholder='Ex. oubli en quittant le domicile';reason.style.cssText='display:block;width:100%;margin-top:5px;padding:12px;border:1px solid #cbd5e1;border-radius:10px;font:inherit';reasonLabel.appendChild(reason);d.appendChild(reasonLabel);
+    const error=p(d,'','error'),footer=document.createElement('footer');let processing=false;
+    const sameContext=()=>owner()===selectedOwner&&currentOwner===selectedOwner&&employee()===selectedEmployee&&date()===selectedDate&&!$('app')?.hidden;
+    const cancel=button('Annuler','cancel',()=>d.close()),confirm=button('Déclarer le départ','confirm',async()=>{
+      if(processing)return;
+      const local=`${endDay.value}T${endTime.value}`,end=reportedTime(local),duration=end-Date.parse(state.started_at),motif=reason.value.trim().replace(/\s+/g,' ');
+      if(!Number.isFinite(end)||duration<60000||duration>86400000||end>Date.now()){setText(error,messages.POINTAGE_FORGOTTEN_TIME_INVALID);return;}
+      if(motif.length<5||motif.length>300){setText(error,messages.POINTAGE_FORGOTTEN_REASON_REQUIRED);return;}
+      if(!sameContext()||states.get(state.service_id)?.status!=='active'){setText(error,messages.AUTH_REQUIRED);return;}
+      processing=true;confirm.disabled=true;cancel.disabled=true;
+      try{
+        const event_id=crypto.randomUUID(),occurred_at=new Date().toISOString();
+        const event={key:`${selectedOwner}:${event_id}`,owner:selectedOwner,event_id,type:'forgotten_stop',service_id:state.service_id,employee_id:state.employee_id,scheduled_date:state.scheduled_date,occurred_at,reported_end_local:local,reason:motif,confirm:true};
+        const newState={...state,key:`${selectedOwner}:${state.service_id}`,status:'completed',stop_event_id:event_id,ended_at:new Date(end).toISOString(),end_photo:false,end_gps_status:null,ogust_synced:false,ogust_destination:null,telegestion:null,automatic_realization:null,validated:false,pending:true,blocked:false,error:null,forgotten_stop:{status:'review_required',reported_end_local:local,reason:motif,submitted_at:occurred_at}};
+        await save(newState,event);d.close();paintAll();flush();
+      }catch(e){setText(error,message(e));processing=false;confirm.disabled=false;cancel.disabled=false;}
+    });
+    footer.append(cancel,confirm);d.appendChild(footer);d.addEventListener('cancel',e=>{if(processing)e.preventDefault();});
+    const sessionChange=()=>{if(owner()!==selectedOwner)d.close();};document.addEventListener('acj:session-changed',sessionChange);
+    d.addEventListener('close',()=>{document.removeEventListener('acj:session-changed',sessionChange);busy=false;paintAll();},{once:true});
+    paintAll();
+  }
+  async function reviewForgotten(state){
+    if(busy||window.ACJ_INTERVENANTES_ROLE!=='admin'||state?.forgotten_stop?.status!=='review_required'||state.pending||state.owner!==owner()||state.employee_id!==employee())return;
+    busy=true;const selectedOwner=owner(),d=dialog('Contrôler l’oubli de dépointage'),f=state.forgotten_stop;
+    p(d,`Départ déclaré : ${f.reported_end_local.replace('T',' à ')} · Motif : ${f.reason}`);
+    p(d,'Vérifiez les heures avec l’intervenante et traitez la situation dans Ogust si nécessaire. Cette action enregistre uniquement votre contrôle, elle ne modifie ni Ogust ni les heures facturées.');
+    const label=document.createElement('label');label.textContent='Note du contrôle';const input=document.createElement('textarea');input.className='forgottenReviewNote';input.rows=3;input.maxLength=300;input.required=true;input.style.cssText='display:block;width:100%;margin-top:5px;padding:12px;border:1px solid #cbd5e1;border-radius:10px;font:inherit';label.appendChild(input);d.appendChild(label);
+    const error=p(d,'','error'),footer=document.createElement('footer');let processing=false;
+    const cancel=button('Annuler','cancel',()=>d.close()),confirm=button('Marquer contrôlé','confirm',async()=>{
+      if(processing)return;const note=input.value.trim().replace(/\s+/g,' ');if(note.length<5||note.length>300){setText(error,'Renseignez le résultat du contrôle (5 à 300 caractères).');return;}
+      if(owner()!==selectedOwner||state.employee_id!==employee()){setText(error,messages.AUTH_REQUIRED);return;}
+      processing=true;confirm.disabled=true;cancel.disabled=true;
+      try{const result=await call('pointage',{type:'forgotten_review',employee_id:state.employee_id,service_id:state.service_id,scheduled_date:state.scheduled_date,stop_event_id:state.stop_event_id,note,confirm:true},true);if(owner()===selectedOwner)await save({...state,...result.state,key:`${selectedOwner}:${state.service_id}`,owner:selectedOwner,pending:false,error:null});d.close();}
+      catch(e){setText(error,message(e));processing=false;confirm.disabled=false;cancel.disabled=false;}
+    });
+    footer.append(cancel,confirm);d.appendChild(footer);d.addEventListener('cancel',e=>{if(processing)e.preventDefault();});
+    d.addEventListener('close',()=>{busy=false;paintAll();},{once:true});paintAll();
+  }
   async function viewPhoto(state,phase){const d=dialog(phase==='start'?'Photo de début':'Photo de fin'),status=p(d,'Chargement de la photo…');d.appendChild(button('Fermer','cancel',()=>d.close()));try{const blob=await call('pointage_photo',{service_id:state.service_id,employee_id:state.employee_id,date:state.scheduled_date,type:phase},false,true);const img=document.createElement('img'),url=URL.createObjectURL(blob);img.src=url;img.alt=phase==='start'?'Photo de début':'Photo de fin';d.insertBefore(img,status);status.remove();d.addEventListener('close',()=>URL.revokeObjectURL(url),{once:true});}catch{setText(status,'La photo sera consultable après son envoi.');}}
   async function validate(state){const d=dialog('Valider les heures réelles');p(d,`Prévu : ${state.scheduled_start?.slice(8,10)||'—'}:${state.scheduled_start?.slice(10,12)||'—'} → ${state.scheduled_end?.slice(8,10)||'—'}:${state.scheduled_end?.slice(10,12)||'—'}`);p(d,`Réalisé : ${time(state.started_at)} → ${time(state.ended_at)} · ${state.duration_minutes} min`);p(d,'La validation remplace les horaires de cette prestation dans Ogust, ajuste la quantité en heures et la marque « Réalisée ». Les pointages et le planning d’origine restent conservés.');const error=p(d,'','error'),footer=document.createElement('footer');const cancel=button('Annuler','cancel',()=>d.close()),confirm=button('Valider dans Ogust','confirm',async()=>{confirm.disabled=true;cancel.disabled=true;try{const result=await call('pointage_validate',{service_id:state.service_id,employee_id:state.employee_id,scheduled_date:state.scheduled_date,confirm:true},true);await save({...state,...result.state,key:key(state.service_id),owner:owner()});paintAll();d.close();if(typeof window.loadPlanning==='function')window.loadPlanning();}catch(e){setText(error,message(e));confirm.disabled=false;cancel.disabled=false;}});footer.append(cancel,confirm);d.appendChild(footer);}
   const absent=s=>absences.some(a=>String(a.start_date)<String(s.end_date||'')&&String(a.end_date)>String(s.start_date||''));
   const availabilityWarning=s=>availabilityWarnings.some(a=>String(a.start_date)<String(s.end_date||'')&&String(a.end_date)>String(s.start_date||''));
-  const otherActive=sid=>[...states.values()].some(s=>s.employee_id===employee()&&s.service_id!==sid&&s.status==='active')||(remoteActive?.service_id&&remoteActive.service_id!==sid);
+  const otherActive=sid=>[...states.values()].some(s=>s.owner===owner()&&s.employee_id===employee()&&s.service_id!==sid&&(s.status==='active'||(s.forgotten_stop&&s.pending)))||(remoteActive?.service_id&&remoteActive.service_id!==sid);
   async function syncExisting(state,manual=false){
-    const selectedOwner=owner();if(!state||state.owner!==selectedOwner||state.employee_id!==employee()||state.scheduled_date!==date()||state.pending||navigator.onLine===false)return;
+    const selectedOwner=owner();if(!state||state.owner!==selectedOwner||state.employee_id!==employee()||state.scheduled_date!==date()||state.forgotten_stop||state.pending||navigator.onLine===false)return;
     const attempt=syncKey(state);if(syncing.has(attempt)||(!manual&&syncAttempts.has(attempt)))return;
     syncAttempts.add(attempt);syncing.add(attempt);paintAll();
     const stillCurrent=()=>owner()===selectedOwner&&currentOwner===selectedOwner&&employee()===state.employee_id&&date()===state.scheduled_date;
@@ -153,7 +208,7 @@
     catch(e){const latest=states.get(state.service_id);if(stillCurrent()&&latest&&!latest.pending&&(manual||needsSync(latest))&&syncKey(latest)===attempt)await save({...latest,...(nativeReceipt(latest)?{}:{ogust_synced:false,ogust_destination:null}),error:message(e)});}
     finally{syncing.delete(attempt);if(stillCurrent())paintAll();}
   }
-  async function retry(serviceId){const selectedOwner=owner();for(const event of await all('events')){if(event.owner===selectedOwner&&event.service_id===serviceId&&event.blocked)await save(null,{...event,blocked:false});}const state=states.get(serviceId);if(state)await save({...state,blocked:false,error:null,status:state.stop_event_id?'completed':'active'});paintAll();flush();}
+  async function retry(serviceId){const selectedOwner=owner();for(const event of await all('events')){if(event.owner===selectedOwner&&event.service_id===serviceId&&event.blocked&&!event.superseded)await save(null,{...event,blocked:false});}const state=states.get(serviceId);if(state)await save({...state,blocked:false,error:null,status:state.stop_event_id?'completed':'active'});paintAll();flush();}
   function nativeDescription(state){
     const status=state.telegestion?.status;
     if(nativeReceipt(state))return ' · Télégestion confirmée';
@@ -166,6 +221,10 @@
     return '';
   }
   function description(state){
+    if(state.forgotten_stop){
+      const f=state.forgotten_stop,mark=state.blocked?'Déclaration bloquée':state.pending?'Déclaration conservée — en attente d’envoi':f.status==='reviewed'?'Oubli contrôlé par l’agence':'Oubli déclaré — à contrôler par l’agence';
+      return `${time(state.started_at)} → ${f.reported_end_local.slice(11)} (départ déclaré, sans photo de fin) · ${mark} · Motif : ${f.reason}${f.review_note?` · Contrôle : ${f.review_note}`:''}${state.error?` — ${state.error}`:''}`;
+    }
     const auto=state.automatic_realization,confirmed=automaticReceipt(state);
     const main=state.blocked?'Envoi bloqué · vérification par le gestionnaire':state.validated?'Heures validées dans Ogust':confirmed?(auto.source==='existing'?'Prestation déjà réalisée dans Ogust · horaires prévus conservés':'Réalisée automatiquement dans Ogust · horaires prévus conservés'):state.pending?'Enregistré sur ce téléphone · en attente d’envoi':nativeReceipt(state)?'Pointages confirmés · Ogust : Télégestion · heures à valider':state.status==='active'?'Début enregistré dans l’application':'Pointages enregistrés · Télégestion à confirmer';
     const detail=!confirmed&&auto?.status==='review_required'?` · ${messages[auto.error]||'Contrôle par l’agence requis.'}`:auto?.status==='pending'?' · Passage en Réalisé en attente':'';
@@ -173,51 +232,63 @@
   }
   function paintTools(tools,sid,state,allowValidation=true){
     const transmitting=state?syncing.has(syncKey(state)):false;
-    const signature=JSON.stringify([state?.status,state?.blocked,state?.start_photo,state?.end_photo,state?.pending,nativeReceipt(state),state?.telegestion?.status,state?.automatic_realization?.status,state?.automatic_realization?.error,state?.validated,transmitting,window.ACJ_INTERVENANTES_ROLE,allowValidation]);
+    const signature=JSON.stringify([busy,state?.forgotten_stop?.status,state?.status,state?.blocked,state?.start_photo,state?.end_photo,state?.pending,nativeReceipt(state),state?.telegestion?.status,state?.automatic_realization?.status,state?.automatic_realization?.error,state?.validated,transmitting,window.ACJ_INTERVENANTES_ROLE,allowValidation]);
     if(tools.dataset.signature===signature)return;
-    tools.dataset.signature=signature;tools.replaceChildren();if(state?.start_photo)tools.appendChild(button('Photo début','',()=>viewPhoto(states.get(sid),'start')));if(state?.end_photo)tools.appendChild(button('Photo fin','',()=>viewPhoto(states.get(sid),'stop')));if(state?.pending)tools.appendChild(button('Réessayer l’envoi','',()=>retry(sid)));if(state&&!state.pending&&(needsSync(state)||state.telegestion?.status==='review_required'||automaticReview(state))){const send=button(transmitting?'Transmission…':automaticReview(state)?'Vérifier le statut Ogust':state.telegestion?.status==='pending'?'Transmettre à Télégestion':'Vérifier Télégestion','pointageSync',()=>syncExisting(states.get(sid),true));send.disabled=transmitting;tools.appendChild(send);}if(allowValidation&&state?.status==='completed'&&nativeReceipt(state)&&!state.pending&&!state.validated&&!automaticReceipt(state)&&window.ACJ_INTERVENANTES_ROLE==='admin')tools.appendChild(button('Valider les heures réelles','pointageValidate',()=>validate(states.get(sid))));
+    tools.dataset.signature=signature;tools.replaceChildren();if(state?.start_photo)tools.appendChild(button('Photo début','',()=>viewPhoto(states.get(sid),'start')));if(state?.end_photo)tools.appendChild(button('Photo fin','',()=>viewPhoto(states.get(sid),'stop')));if(state?.pending)tools.appendChild(button('Réessayer l’envoi','',()=>retry(sid)));if(state?.status==='active'&&!state.blocked&&!state.pending){const forgotten=button('Oubli de dépointage','pointageForgotten',()=>declareForgotten(states.get(sid)));forgotten.disabled=busy;tools.appendChild(forgotten);}if(state&&!state.forgotten_stop&&!state.pending&&(needsSync(state)||state.telegestion?.status==='review_required'||automaticReview(state))){const send=button(transmitting?'Transmission…':automaticReview(state)?'Vérifier le statut Ogust':state.telegestion?.status==='pending'?'Transmettre à Télégestion':'Vérifier Télégestion','pointageSync',()=>syncExisting(states.get(sid),true));send.disabled=transmitting;tools.appendChild(send);}if(state?.forgotten_stop?.status==='review_required'&&!state.pending&&window.ACJ_INTERVENANTES_ROLE==='admin'){const check=button('Contrôler l’oubli','pointageForgottenReview',()=>reviewForgotten(states.get(sid)));check.disabled=busy;tools.appendChild(check);}if(allowValidation&&!state?.forgotten_stop&&state?.status==='completed'&&nativeReceipt(state)&&!state.pending&&!state.validated&&!automaticReceipt(state)&&window.ACJ_INTERVENANTES_ROLE==='admin')tools.appendChild(button('Valider les heures réelles','pointageValidate',()=>validate(states.get(sid))));
   }
   function paint(card,service){
     const sid=String(service.id_service||''),b=card.querySelector('.pointage');if(!b||!sid)return;
     const state=states.get(sid),away=absent(service),availability=availabilityWarning(service),closed=!!service.status&&service.status!=='A';b.dataset.state=state?.status==='completed'?'done':state?.status==='active'?'active':'ready';
-    b.disabled=busy||!currentOwner||state?.blocked||state?.status==='completed'||(!state&&(away||closed||date()!==today()||otherActive(sid)));
-    setText(b,state?.blocked?'POINTAGE À VÉRIFIER':state?.status==='active'?`TERMINER · ${elapsed(state.started_at)}`:state?.status==='completed'?`TERMINÉE · ${time(state.ended_at)}`:away?'ABSENCE DÉCLARÉE':closed?'PRESTATION CLÔTURÉE':date()!==today()?'POINTAGE LE JOUR PRÉVU':'DÉMARRER');b.onclick=()=>capture(service);
+    b.disabled=busy||!currentOwner||state?.blocked||state?.status==='completed'||(overdue(state)&&state.pending)||(!state&&(away||closed||date()!==today()||otherActive(sid)));
+    setText(b,state?.blocked?'POINTAGE À VÉRIFIER':overdue(state)?'RÉGULARISER L’OUBLI':state?.status==='active'?`TERMINER · ${elapsed(state.started_at)}`:state?.forgotten_stop?'DÉPART DÉCLARÉ':state?.status==='completed'?`TERMINÉE · ${time(state.ended_at)}`:away?'ABSENCE DÉCLARÉE':closed?'PRESTATION CLÔTURÉE':date()!==today()?'POINTAGE LE JOUR PRÉVU':'DÉMARRER');b.onclick=()=>capture(service);
     let meta=card.querySelector('.pointageMeta');if(!meta){meta=document.createElement('div');meta.className='pointageMeta';card.appendChild(meta);}
     const text=state?description(state):away?'Absente · prestation à remplacer dans le planning.':availability?'Indisponibilité de planning à vérifier par l’agence. Le pointage reste possible.':'';
-    let desc=meta.querySelector('.pointageDescription');if(!desc){desc=document.createElement('div');desc.className='pointageDescription';meta.appendChild(desc);}setText(desc,text);meta.hidden=!text;meta.classList.toggle('pending',away||availability||!!state?.pending||!!state?.error);
+    let desc=meta.querySelector('.pointageDescription');if(!desc){desc=document.createElement('div');desc.className='pointageDescription';meta.appendChild(desc);}setText(desc,text);meta.hidden=!text;meta.classList.toggle('pending',away||availability||!!state?.forgotten_stop||!!state?.pending||!!state?.error);
     let tools=meta.querySelector('.pointageTools');if(!tools){tools=document.createElement('div');tools.className='pointageTools';meta.appendChild(tools);}
     paintTools(tools,sid,state);
   }
   function paintHistory(){
     const list=$('list');if(!list)return;
     const planned=new Set(rows.map(service=>String(service.id_service))),selectedOwner=owner();
-    const recorded=$('app')?.hidden?[]:[...states.values()].filter(state=>selectedOwner&&state.owner===selectedOwner&&state.employee_id===employee()&&state.scheduled_date===date()&&!planned.has(state.service_id)).sort((a,b)=>String(a.started_at).localeCompare(String(b.started_at)));
+    const recorded=$('app')?.hidden?[]:[...states.values()].filter(state=>selectedOwner&&state.owner===selectedOwner&&state.employee_id===employee()&&(state.scheduled_date===date()||(date()===today()&&(state.status==='active'||(state.forgotten_stop&&(state.pending||String(parisMinute(state.forgotten_stop.submitted_at)).slice(0,10)===today())))))&&!planned.has(state.service_id)).sort((a,b)=>String(a.started_at).localeCompare(String(b.started_at)));
     let history=$('pointageHistory');const empty=list.querySelector('.empty');if(empty)empty.hidden=recorded.length>0;
     if(!recorded.length){history?.remove();return;}
-    if(!history){history=document.createElement('section');history.id='pointageHistory';history.className='pointageHistory';history.setAttribute('aria-label','Pointages enregistrés');list.appendChild(history);}
-    const signature=JSON.stringify([busy,recorded.map(state=>[state.service_id,state.status,state.blocked,state.scheduled_start,state.scheduled_end,description(state),state.start_photo,state.end_photo,syncing.has(syncKey(state))])]);
+    if(!history){history=document.createElement('section');history.id='pointageHistory';history.className='pointageHistory';history.setAttribute('aria-label','Pointages enregistrés');list.appendChild(history);}if(recorded.some(state=>state.status==='active'&&state.scheduled_date!==date())){if(list.firstElementChild!==history)list.prepend(history);}
+    const signature=JSON.stringify([busy,recorded.map(state=>[state.service_id,state.status,state.blocked,overdue(state),state.scheduled_start,state.scheduled_end,description(state),state.start_photo,state.end_photo,syncing.has(syncKey(state))])]);
     if(history.dataset.signature===signature)return;history.dataset.signature=signature;history.replaceChildren();
     const title=document.createElement('h2');title.textContent='Pointages enregistrés';history.appendChild(title);p(history,'Ces interventions n’apparaissent plus dans le planning. Vous pouvez terminer une intervention en cours ; les heures et photos restent conservées.');
     for(const state of recorded){
-      const entry=document.createElement('article');entry.className='pointageHistoryEntry';const heading=document.createElement('h3'),start=String(state.scheduled_start||''),end=String(state.scheduled_end||'');heading.textContent=start.length>=12&&end.length>=12?`Intervention prévue de ${start.slice(8,10)}:${start.slice(10,12)} à ${end.slice(8,10)}:${end.slice(10,12)}`:'Intervention pointée';entry.appendChild(heading);
-      const meta=document.createElement('div');meta.className='pointageMeta';meta.classList.toggle('pending',!!state.pending||!!state.error);p(meta,description(state),'pointageDescription');const tools=document.createElement('div');tools.className='pointageTools';paintTools(tools,state.service_id,state,false);
-      if(state.status==='active'&&!state.blocked){const finish=button('TERMINER L’INTERVENTION','pointageHistoryStop',()=>capture({id_service:state.service_id}));finish.disabled=busy||!currentOwner;tools.prepend(finish);}
+      const entry=document.createElement('article');entry.className='pointageHistoryEntry';const heading=document.createElement('h3'),start=String(state.scheduled_start||''),end=String(state.scheduled_end||'');heading.textContent=(state.scheduled_date!==date()?`${state.scheduled_date.split('-').reverse().join('/')} · `:'')+(start.length>=12&&end.length>=12?`Intervention prévue de ${start.slice(8,10)}:${start.slice(10,12)} à ${end.slice(8,10)}:${end.slice(10,12)}`:'Intervention pointée');entry.appendChild(heading);
+      const meta=document.createElement('div');meta.className='pointageMeta';meta.classList.toggle('pending',!!state.forgotten_stop||!!state.pending||!!state.error);p(meta,description(state),'pointageDescription');const tools=document.createElement('div');tools.className='pointageTools';paintTools(tools,state.service_id,state,false);
+      if(state.status==='active'&&!state.blocked){const finish=button(overdue(state)?'RÉGULARISER L’OUBLI':'TERMINER L’INTERVENTION','pointageHistoryStop',()=>capture({id_service:state.service_id}));finish.disabled=busy||!currentOwner||(overdue(state)&&state.pending);tools.prepend(finish);}
       meta.appendChild(tools);entry.appendChild(meta);history.appendChild(entry);
     }
   }
   function paintAll(){cards.forEach((card,i)=>{if(card.isConnected)paint(card,rows[i]||{});});paintHistory();}
   async function flush(){
     if(flushing||!owner()||navigator.onLine===false)return;flushing=true;const selectedOwner=owner();
-    try{const events=(await all('events')).filter(e=>e.owner===selectedOwner&&!e.blocked).sort((a,b)=>Date.parse(a.occurred_at)-Date.parse(b.occurred_at)||(a.type==='start'?-1:1));const blockedServices=new Set();
-      for(const event of events){if(owner()!==selectedOwner)break;if(blockedServices.has(event.service_id))continue;try{const {key:eventKey,owner:unused,blocked:unusedBlocked,...payload}=event,result=await call('pointage',payload,true);const old=states.get(event.service_id)||{},laterStop=old.stop_event_id&&!result.state.stop_event_id;const state=laterStop?{...old,error:null}:{...old,...result.state,pending:false,blocked:false,error:null};await save({...state,key:`${selectedOwner}:${event.service_id}`,owner:selectedOwner},null,eventKey);}catch(e){const old=states.get(event.service_id),permanent=e.status>=400&&e.status<500&&![401,429].includes(e.status);if(old)await save({...old,pending:true,blocked:permanent,status:permanent&&event.type==='start'&&!old.stop_event_id?'rejected':old.status,error:message(e)},permanent?{...event,blocked:true}:null);paintAll();if(permanent){blockedServices.add(event.service_id);continue;}break;}paintAll();}
+    try{const events=(await all('events')).filter(e=>e.owner===selectedOwner&&!e.blocked&&!e.superseded).sort((a,b)=>Date.parse(a.occurred_at)-Date.parse(b.occurred_at)||(a.type==='start'?-1:1));const blockedServices=new Set();
+      for(const event of events){if(owner()!==selectedOwner)break;if(blockedServices.has(event.service_id))continue;try{const {key:eventKey,owner:unused,blocked:unusedBlocked,...payload}=event,result=await call('pointage',payload,true);const old=states.get(event.service_id)||{},laterStop=old.stop_event_id&&!result.state.stop_event_id;const state=laterStop?{...old,error:null}:{...old,...result.state,pending:false,blocked:false,error:null};await save({...state,key:`${selectedOwner}:${event.service_id}`,owner:selectedOwner},null,eventKey);if(result.state.status==='completed'&&remoteActive?.service_id===event.service_id)remoteActive=null;}catch(e){const old=states.get(event.service_id),permanent=e.status>=400&&e.status<500&&![401,429].includes(e.status);if(old)await save({...old,pending:true,blocked:permanent,status:permanent&&event.type==='start'&&!old.stop_event_id?'rejected':old.status,error:message(e)},permanent?{...event,blocked:true}:null);paintAll();if(permanent){blockedServices.add(event.service_id);continue;}break;}paintAll();}
     }catch(e){banner(message(e));}finally{flushing=false;paintAll();}
   }
   async function refresh(){
     const attempt=++generation,selectedOwner=owner(),eid=employee(),selectedDate=date();if(!selectedOwner||!eid||!selectedDate)return;
     try{currentOwner=selectedOwner;const cached=await all('states');if(attempt!==generation)return;states.clear();cached.filter(s=>s.owner===selectedOwner).forEach(s=>states.set(s.service_id,s));paintAll();
       const data=await call('pointage_day',{employee_id:eid,date:selectedDate});if(attempt!==generation||owner()!==selectedOwner||employee()!==eid||date()!==selectedDate)return;remoteActive=data.active||null;absences=data.absences||[];availabilityWarnings=data.availability_warnings||[];
-      for(const state of data.pointages||[]){const local=states.get(state.service_id),differentStart=local?.blocked&&state.start_event_id!==local.start_event_id;if(local?.pending&&!differentStart)continue;await save({...local,...state,key:`${selectedOwner}:${state.service_id}`,owner:selectedOwner,pending:false,blocked:false,error:nativeReceipt(state)?null:local?.error||null});}
-      banner('Début et fin : tolérance de ±10 min après confirmation dans Télégestion. Les écarts restent à contrôler par l’agence. L’état est indiqué sous chaque prestation.');paintAll();flush();await resumeCapture();
+      const incoming=[...(data.pointages||[]),...(data.active_pointage?[data.active_pointage]:[])];
+      for(const state of incoming){
+        if(attempt!==generation||owner()!==selectedOwner||employee()!==eid||date()!==selectedDate)break;
+        const local=states.get(state.service_id),differentStart=local?.blocked&&state.start_event_id!==local.start_event_id;
+        const expiredStop=local?.blocked&&local.stop_event_id&&!local.forgotten_stop&&state.status==='active'&&Date.parse(local.ended_at)-Date.parse(local.started_at)>86400000;
+        const conflictResolved=local?.blocked&&state.status==='completed'&&state.stop_event_id!==local.stop_event_id;
+        if(local?.pending&&!differentStart&&!expiredStop&&!conflictResolved)continue;
+        // The rejected event/photo remains durably in the blocked event queue.
+        // Restore the server's real state so an old invalid finish cannot trap the employee.
+        const clean=expiredStop||differentStart||conflictResolved;
+        if(clean)for(const rejected of await all('events'))if(rejected.owner===selectedOwner&&rejected.service_id===state.service_id&&rejected.blocked&&!rejected.superseded)await save(null,{...rejected,superseded:true});
+        await save({...local,...state,forgotten_stop:state.forgotten_stop||null,key:`${selectedOwner}:${state.service_id}`,owner:selectedOwner,pending:false,blocked:false,error:clean||state.forgotten_stop||nativeReceipt(state)?null:local?.error||null});
+      }
+      banner(remoteActive&&remoteActive.scheduled_date!==selectedDate?'Une intervention précédente est encore ouverte. Terminez-la ou déclarez un oubli de dépointage.':'Début et fin : tolérance de ±10 min après confirmation dans Télégestion. Les écarts et oublis restent à contrôler par l’agence.');paintAll();flush();await resumeCapture();
       for(const state of data.pointages||[]){if(attempt!==generation||owner()!==selectedOwner||employee()!==eid||date()!==selectedDate)break;const current=states.get(state.service_id);if(current&&!current.pending&&needsSync(current))await syncExisting(current);}
     }catch(e){if(attempt===generation){banner(message(e));if(e.message==='POINTAGE_LOCAL_STORAGE_UNAVAILABLE')currentOwner='';paintAll();await resumeCapture();}}
   }

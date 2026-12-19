@@ -14,10 +14,10 @@ const script=fs.readFileSync(new URL('pointage-local.js',appRoot),'utf8');
 const html=fs.readFileSync(new URL('index.html',appRoot),'utf8').replace(/<script[^>]+src=[\s\S]*?<\/script>/g,'');
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const samplePhoto='data:image/jpeg;base64,'+Buffer.from([255,216,255,224,...Array(32).fill(0),255,217]).toString('base64');
-let clock=Date.parse('2026-10-07T09:00:00Z'),offline=false,away=false,availability=false,loseNext=false,rejectPost=false,legacyReceipt=false,failSync=false,pausedSync=null,nativeStatus=null,nativeSyncStatus=null,automaticStatus=null,automaticSyncStatus=null;const sent=[],syncCalls=[],arrivals=new Map(),finishes=new Map();
+let clock=Date.parse('2026-10-07T09:00:00Z'),offline=false,away=false,availability=false,loseNext=false,rejectPost=false,legacyReceipt=false,failSync=false,pausedSync=null,nativeStatus=null,nativeSyncStatus=null,automaticStatus=null,automaticSyncStatus=null;const sent=[],syncCalls=[],arrivals=new Map(),finishes=new Map(),reviews=new Map();
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date(clock));
-const makeState=id=>{const start=arrivals.get(id),stop=finishes.get(id),native=nativeStatus||(!legacyReceipt?{status:stop?'confirmed':'waiting_for_stop',confirmed:!!stop}:null),confirmed=native?.status==='confirmed'&&native.confirmed===true;return {service_id:id,employee_id:'11',scheduled_date:today(),status:stop?'completed':'active',started_at:start.occurred_at,ended_at:stop?.occurred_at,start_event_id:start.event_id,stop_event_id:stop?.event_id,start_photo:!!start.photo,end_photo:!!stop?.photo,ogust_synced:legacyReceipt||confirmed,ogust_destination:legacyReceipt?'ordre_de_mission':confirmed?'telegestion':null,...(!legacyReceipt?{pointage_destination:'telegestion'}:{}),validated:false,duration_minutes:stop?2:null,scheduled_start:today().replace(/-/g,'')+'0800',scheduled_end:today().replace(/-/g,'')+'1800',...(native?{telegestion:native}:{}),...(automaticStatus?{automatic_realization:automaticStatus}:{})};};
-function setup(email='employee@example.test',role='intervenante',withPlanning=true){
+const makeState=id=>{const start=arrivals.get(id),stop=finishes.get(id),forgotten=stop?.type==='forgotten_stop',native=forgotten?{status:'review_required',confirmed:false,error:'POINTAGE_FORGOTTEN_REVIEW_REQUIRED'}:nativeStatus||(!legacyReceipt?{status:stop?'confirmed':'waiting_for_stop',confirmed:!!stop}:null),confirmed=native?.status==='confirmed'&&native.confirmed===true;return {service_id:id,employee_id:'11',scheduled_date:start.scheduled_date,status:stop?'completed':'active',started_at:start.occurred_at,ended_at:forgotten?new Date(Date.parse(stop.reported_end_local+'Z')-120*60000).toISOString():stop?.occurred_at,start_event_id:start.event_id,stop_event_id:stop?.event_id,start_photo:!!start.photo,end_photo:!!stop?.photo,ogust_synced:legacyReceipt||confirmed,ogust_destination:legacyReceipt?'ordre_de_mission':confirmed?'telegestion':null,...(!legacyReceipt?{pointage_destination:'telegestion'}:{}),validated:false,duration_minutes:stop?2:null,scheduled_start:start.scheduled_date.replace(/-/g,'')+'0800',scheduled_end:start.scheduled_date.replace(/-/g,'')+'1800',...(forgotten?{forgotten_stop:{status:reviews.has(id)?'reviewed':'review_required',reason:stop.reason,reported_end_local:stop.reported_end_local,submitted_at:stop.occurred_at,...(reviews.has(id)?{review_note:reviews.get(id).note}:{})}}:{}),...(native?{telegestion:native}:{}),...(automaticStatus?{automatic_realization:automaticStatus}:{})};};
+function setup(email='employee@example.test',role='intervenante',withPlanning=true,serviceId='101'){
   const errors=[];
   const dom=new JSDOM(html,{url:'https://thomas-boudin.github.io/devis-ACJ/intervenantes/'+(company==='lens'?'lens/':''),runScripts:'dangerously',pretendToBeVisual:true,beforeParse(w){
     w.indexedDB=indexedDB;w.structuredClone=structuredClone;w.AbortSignal=AbortSignal;w.meaningfulOgustNote=value=>String(value||'');
@@ -29,8 +29,8 @@ function setup(email='employee@example.test',role='intervenante',withPlanning=tr
     w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};
     w.google={accounts:{id:{initialize(){},renderButton(){},disableAutoSelect(){}}}};
     w.fetch=async(input,init={})=>{const url=new URL(String(input)),action=url.searchParams.get('action');assert.equal(url.origin,'https://acj-ogust-proxy.vercel.app');assert.equal(url.pathname,apiPath,'Each company sends its pointage and native readbacks to its own route');if(offline)throw Error('offline');assert.ok(init.headers.Authorization.startsWith('Bearer acjs1.'));
-      if(action==='pointage_day')return new Response(JSON.stringify({ok:true,pointages:[...arrivals.keys()].map(makeState),absences:away?[{start_date:today().replace(/-/g,'')+'0000',end_date:today().replace(/-/g,'')+'2359'}]:[],availability_warnings:availability?[{start_date:'202609141600',end_date:'202612272400'}]:[],active:null}));
-      if(action==='pointage'){const payload=JSON.parse(init.body);sent.push(payload);if(rejectPost)return new Response(JSON.stringify({ok:false,error:'POINTAGE_EMPLOYEE_ABSENT'}),{status:409});(payload.type==='start'?arrivals:finishes).set(payload.service_id,payload);if(loseNext){loseNext=false;throw Error('response lost');}legacyReceipt=false;return new Response(JSON.stringify({ok:true,state:makeState(payload.service_id)}));}
+      if(action==='pointage_day'){const day=url.searchParams.get('date'),active=[...arrivals.keys()].find(id=>!finishes.has(id)),activeState=active?makeState(active):null;return new Response(JSON.stringify({ok:true,pointages:[...arrivals.keys()].map(makeState).filter(s=>s.scheduled_date===day),absences:away?[{start_date:today().replace(/-/g,'')+'0000',end_date:today().replace(/-/g,'')+'2359'}]:[],availability_warnings:availability?[{start_date:'202609141600',end_date:'202612272400'}]:[],active:activeState?{service_id:activeState.service_id,scheduled_date:activeState.scheduled_date,event_id:activeState.start_event_id}:null,...(activeState&&activeState.scheduled_date!==day?{active_pointage:activeState}:{})}));}
+      if(action==='pointage'){const payload=JSON.parse(init.body);sent.push(payload);if(payload.type==='forgotten_review'){reviews.set(payload.service_id,payload);return new Response(JSON.stringify({ok:true,state:makeState(payload.service_id)}));}if(rejectPost)return new Response(JSON.stringify({ok:false,error:'POINTAGE_EMPLOYEE_ABSENT'}),{status:409});(payload.type==='start'?arrivals:finishes).set(payload.service_id,payload);if(loseNext){loseNext=false;throw Error('response lost');}legacyReceipt=false;return new Response(JSON.stringify({ok:true,state:makeState(payload.service_id)}));}
       if(action==='pointage_sync'){const payload=JSON.parse(init.body);assert.equal(init.method,'POST');assert.deepEqual(Object.keys(payload).sort(),['confirm','employee_id','scheduled_date','service_id']);assert.equal(payload.confirm,true);syncCalls.push(payload);if(failSync)return new Response(JSON.stringify({ok:false,error:'POINTAGE_OGUST_NOT_CONFIRMED'}),{status:503});if(nativeSyncStatus)nativeStatus=nativeSyncStatus;if(automaticSyncStatus)automaticStatus=automaticSyncStatus;legacyReceipt=false;const state=makeState(payload.service_id);if(pausedSync)await pausedSync;return new Response(JSON.stringify({ok:true,state}));}
       if(action==='pointage_validate'){const body=JSON.parse(init.body);assert.equal(body.confirm,true);sent.push({type:'validate',...body});return new Response(JSON.stringify({ok:true,state:{...makeState(body.service_id),validated:true}}));}
       if(action==='pointage_photo')return new Response(Buffer.from(samplePhoto.split(',')[1],'base64'),{headers:{'Content-Type':'image/jpeg'}});
@@ -41,7 +41,7 @@ function setup(email='employee@example.test',role='intervenante',withPlanning=tr
   // This suite mounts an already-authenticated pointage screen; onboarding is tested separately.
   const w=dom.window;const token='acjs1.'+Buffer.from(JSON.stringify({email})).toString('base64url')+'.fixture';w.sessionStorage.setItem(storagePrefix+'google_token',token);w.document.getElementById('employee').innerHTML='<option value="11">Intervenante test</option>';w.document.getElementById('app').hidden=false;w.ACJ_INTERVENANTES_ROLE=role;w.loadPlanning=()=>{};
   w.eval(script);
-  const render=()=>w.render(withPlanning?[{id_service:'101',id_employee:'11',status:'A',start_date:today().replace(/-/g,'')+'0800',end_date:today().replace(/-/g,'')+'1800',start_time:'08:00',end_time:'18:00',customer:{name:'Client test'},product:{label:'Ménage'}}]:[]);render();
+  const render=()=>w.render(withPlanning?[{id_service:serviceId,id_employee:'11',status:'A',start_date:today().replace(/-/g,'')+'0800',end_date:today().replace(/-/g,'')+'1800',start_time:'08:00',end_time:'18:00',customer:{name:'Client test'},product:{label:'Ménage'}}]:[]);render();
   return {dom,w,errors,render};
 }
 async function settle(condition,description){for(let n=0;n<100;n++){if(condition())return;await pause(20);}throw Error('Timeout: '+description);}
@@ -156,6 +156,61 @@ away=false;rejectPost=true;session=setup('offline-absence@example.test');await s
  await settle(()=>doc.querySelector('#pointageHistory .pointageDescription')?.textContent.includes('Ogust : Télégestion'),'missing intervention finished');
  assert.equal(sent.length,before+1);assert.equal(sent.at(-1).type,'stop');assert.equal(sent.at(-1).photo,samplePhoto);
  assert.equal(sent.at(-1).gps.status,'unavailable');assert.equal(doc.querySelector('.pointageHistoryStop'),null);
+ assert.deepEqual(session.errors,[]);session.dom.window.close();
+}
+// A forgotten departure older than 50 hours is recoverable on a fresh
+// phone, from today's planning, without a new photo or automatic Ogust sync.
+{
+ arrivals.clear();finishes.clear();const before=sent.length,beforeSync=syncCalls.length;
+ const oldDay=today(),oldClock=clock;arrivals.set('101',{service_id:'101',employee_id:'11',scheduled_date:oldDay,occurred_at:new Date(oldClock).toISOString(),event_id:'forgotten-start-fixture',photo:samplePhoto});
+ clock+=50*3600000;
+ session=setup('forgotten-50h@example.test','intervenante',true,'102');
+ const doc=session.w.document;
+ await settle(()=>doc.querySelector('.pointageHistoryStop')?.textContent.includes('RÉGULARISER'),'old active intervention surfaced on current day');
+ assert.equal(doc.querySelector('.pointage').disabled,true,'Next visit is held until the earlier departure is declared');
+ doc.querySelector('.pointageHistoryStop').click();const d=doc.querySelector('dialog');assert.ok(d);assert.match(d.querySelector('h2').textContent,/Oubli/);
+ assert.equal(d.querySelector('input[type=file]'),null,'A new photo cannot be misrepresented as evidence of the old departure');
+ d.querySelector('.confirm').click();assert.match(d.querySelector('.error').textContent,/date et l’heure réelles/);assert.equal(sent.length,before);
+ d.querySelector('.forgottenTime').value='14:00';d.querySelector('.forgottenReason').value='Oubli en quittant le domicile';
+ offline=true;d.querySelector('.confirm').click();await settle(()=>!doc.querySelector('dialog'),'forgotten departure saved locally');
+ const queued=(await readStore('events')).find(e=>e.owner==='forgotten-50h@example.test');assert.equal(queued.type,'forgotten_stop');assert.equal(queued.photo,undefined);assert.equal(queued.reported_end_local,oldDay+'T14:00');
+ assert.equal(doc.querySelector('.pointage').disabled,true,'Offline declaration does not pretend the server released its lock');
+ offline=false;session.w.dispatchEvent(new session.w.Event('online'));
+ await settle(()=>doc.querySelector('#pointageHistory .pointageDescription')?.textContent.includes('Oubli déclaré')&&!doc.querySelector('.pointage').disabled,'server acknowledgement releases next intervention');
+ assert.equal(sent.length,before+1);assert.equal(sent.at(-1).type,'forgotten_stop');assert.equal(syncCalls.length,beforeSync);assert.equal(doc.querySelector('.pointageSync'),null);
+ assert.match(doc.querySelector('#pointageHistory .pointageDescription').textContent,/sans photo de fin/);
+ assert.equal((await readStore('events')).filter(e=>e.owner==='forgotten-50h@example.test').length,0);
+ assert.deepEqual(session.errors,[]);session.dom.window.close();
+ // The manager can acknowledge a declaration without transmitting times.
+ session=setup('forgotten-review-admin@example.test','admin',false);
+ session.w.document.getElementById('datePicker').value=oldDay;session.render();
+ const adminDoc=session.w.document;
+ await settle(()=>adminDoc.querySelector('.pointageForgottenReview'),'agency review on original date');
+ adminDoc.querySelector('.pointageForgottenReview').click();adminDoc.querySelector('.forgottenReviewNote').value='Départ confirmé avec la salariée';
+ adminDoc.querySelector('dialog .confirm').click();
+ await settle(()=>adminDoc.querySelector('#pointageHistory .pointageDescription')?.textContent.includes('Oubli contrôlé'),'review acknowledgment');
+ assert.equal(sent.at(-1).type,'forgotten_review');assert.equal(syncCalls.length,beforeSync);assert.equal(adminDoc.querySelector('.pointageValidate'),null);
+ assert.deepEqual(session.errors,[]);session.dom.window.close();
+}
+// Phones that already tried to clock out >24 h late may have a rejected
+// ordinary stop in IndexedDB. Recover the real active state without erasing
+// or resending the rejected photo.
+{
+ arrivals.clear();finishes.clear();reviews.clear();
+ const email='old-rejected-stop@example.test',oldDay=today(),oldClock=clock,oldEvent='old-rejected-stop-event';
+ const start={service_id:'101',employee_id:'11',scheduled_date:oldDay,occurred_at:new Date(oldClock).toISOString(),event_id:'old-start-fixture',photo:samplePhoto};arrivals.set('101',start);
+ clock+=51*3600000;
+ const record={...makeState('101'),key:email+':101',owner:email,status:'completed',stop_event_id:oldEvent,ended_at:new Date(clock).toISOString(),pending:true,blocked:true,error:'La durée doit être comprise entre une minute et 24 heures.'};
+ const abandoned={key:email+':'+oldEvent,owner:email,event_id:oldEvent,type:'stop',service_id:'101',employee_id:'11',scheduled_date:oldDay,occurred_at:new Date(clock).toISOString(),photo:samplePhoto,blocked:true};
+ const database=await new Promise((resolve,reject)=>{const r=indexedDB.open(storagePrefix+'pointage_v2',1);r.onsuccess=()=>resolve(r.result);r.onerror=reject;});
+ await new Promise((resolve,reject)=>{const tx=database.transaction(['states','events'],'readwrite');tx.objectStore('states').put(record);tx.objectStore('events').put(abandoned);tx.oncomplete=resolve;tx.onerror=reject;});database.close();
+ const before=sent.length;session=setup(email,'intervenante',true,'102');const doc=session.w.document;
+ await settle(()=>doc.querySelector('.pointageHistoryStop')?.textContent.includes('RÉGULARISER'),'Recover overlong rejected stop from older app');
+ const preserved=(await readStore('events')).find(e=>e.event_id===oldEvent);assert.equal(preserved.photo,samplePhoto);assert.equal(preserved.blocked,true);assert.equal(preserved.superseded,true);
+ doc.querySelector('.pointageHistoryStop').click();doc.querySelector('.forgottenTime').value='14:00';doc.querySelector('.forgottenReason').value='Oubli de dépointage';
+ doc.querySelector('dialog .confirm').click();
+ await settle(()=>doc.querySelector('#pointageHistory .pointageDescription')?.textContent.includes('Oubli déclaré'),'Corrective declaration after rejected normal stop');
+ assert.equal(sent.length,before+1);assert.equal(sent.at(-1).type,'forgotten_stop');assert.equal((await readStore('events')).find(e=>e.event_id===oldEvent).superseded,true);
  assert.deepEqual(session.errors,[]);session.dom.window.close();
 }
 console.log('Intervenantes pointage UI: OK (mandatory start/end photos, invalid-photo rejection, offline persistence, reload, idempotent retry, private photos, manager review, absences)');
